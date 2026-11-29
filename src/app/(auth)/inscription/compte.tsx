@@ -28,6 +28,8 @@ export default function Compte() {
     if (saisie.first_name.trim().length < 2) e.first_name = "Le prénom est trop court";
     if (saisie.last_name.trim().length < 2) e.last_name = "Le nom est trop court";
     if (!EMAIL.test(saisie.email.trim())) e.email = "Email invalide";
+    // Le seul numéro de l'inscription : il sert aussi de téléphone à la boutique.
+    if (saisie.phone.trim().length === 0) e.phone = "Le numéro de téléphone est obligatoire";
     if (saisie.password.length < 8) e.password = "Au moins 8 caractères";
     if (saisie.password !== saisie.password_confirm)
       e.password_confirm = "Les mots de passe ne correspondent pas";
@@ -86,12 +88,19 @@ export default function Compte() {
           />
         </FormField>
 
-        <FormField label="Téléphone">
+        <FormField
+          label="Téléphone"
+          required
+          error={erreurs.phone}
+          hint="Il sert aussi de téléphone à votre boutique ; vous pourrez le changer dans les paramètres."
+        >
           <Input
-            value={saisie.phone ?? ""}
+            value={saisie.phone}
             onChangeText={(v) => poser({ phone: v })}
             placeholder="+243 XXX XXX XXX"
             keyboardType="phone-pad"
+            maxLength={20}
+            invalid={Boolean(erreurs.phone)}
           />
         </FormField>
 

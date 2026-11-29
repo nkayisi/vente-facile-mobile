@@ -298,6 +298,7 @@ export function ChampSelect({
   options,
   libelleVide,
   messageVide,
+  indication,
   titre,
   icon,
   apparence = "champ",
@@ -322,6 +323,11 @@ export function ChampSelect({
    */
   libelleVide?: string;
   messageVide?: string;
+  /**
+   * Ce que dit le déclencheur tant que rien n'est choisi, SANS ajouter d'entrée
+   * « aucun choix » à la liste : pour un champ obligatoire qui part vide.
+   */
+  indication?: string;
   /** Titre de la feuille. Sans lui, la liste n'annonce pas ce qu'elle choisit. */
   titre?: string;
   icon?: IconName;
@@ -336,7 +342,7 @@ export function ChampSelect({
   return (
     <>
       <DeclencheurSelect
-        libelle={choisie?.label ?? libelleVide ?? "Choisir"}
+        libelle={choisie?.label ?? libelleVide ?? indication ?? "Choisir"}
         actif={choisie !== null}
         onPress={() => setOuvert(true)}
         apparence={apparence}

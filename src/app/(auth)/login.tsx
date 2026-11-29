@@ -11,7 +11,11 @@ import { View } from "react-native";
 import { router } from "expo-router";
 
 import { CODE_MOT_DE_PASSE_A_CHANGER } from "@/api/errors";
-import { PHRASE_AUCUN_ETABLISSEMENT, etapeApresConnexion } from "@/session/apres-connexion";
+import {
+  PHRASE_AUCUN_ETABLISSEMENT,
+  PHRASE_COMPTE_PARRAINAGE,
+  etapeApresConnexion,
+} from "@/session/apres-connexion";
 import { messageEchecConnexion } from "@/session/echec-connexion";
 import { MOTIF_DEMARRAGE, useSession } from "@/session/provider";
 import { Banner, Button, FormField, Input, Logo, Pressable, Screen, Text } from "@/ui";
@@ -39,6 +43,10 @@ export default function Login() {
       const resultat = await login(email.trim().toLowerCase(), password);
       const etape = etapeApresConnexion(resultat);
 
+      if (etape.type === "compte_parrainage") {
+        setError(PHRASE_COMPTE_PARRAINAGE);
+        return;
+      }
       if (etape.type === "changer_mot_de_passe") {
         // Les établissements voyagent avec : l'écran du changement reprend la
         // même suite une fois le mot de passe remplacé.

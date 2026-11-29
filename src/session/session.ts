@@ -46,6 +46,12 @@ export interface ResultatConnexion {
    * Absent d'un serveur antérieur, il vaut faux.
    */
   mustChangePassword: boolean;
+  /**
+   * `"parrainage"` pour un partenaire ou un agent du réseau : ce compte ne
+   * tient aucune boutique, son espace est sur le site web. Absent d'un serveur
+   * dont le module est éteint.
+   */
+  espace: string | null;
 }
 
 export async function loginWithPassword(
@@ -55,7 +61,7 @@ export async function loginWithPassword(
   const data = await request<{
     access: string;
     refresh: string;
-    user: { organizations?: OrganizationChoice[]; must_change_password?: boolean };
+    user: { organizations?: OrganizationChoice[]; must_change_password?: boolean; espace?: string };
   }>("/auth/login/", {
     method: "POST",
     body: { email, password },
@@ -67,6 +73,7 @@ export async function loginWithPassword(
   return {
     organizations: data.user.organizations ?? [],
     mustChangePassword: data.user.must_change_password === true,
+    espace: typeof data.user.espace === "string" ? data.user.espace : null,
   };
 }
 
@@ -178,17 +185,22 @@ export interface SaisieCompte {
   first_name: string;
   last_name: string;
   email: string;
-  phone?: string;
+  /** Le seul téléphone de l'inscription, obligatoire : celui du propriétaire, repris par la boutique. */
+  phone: string;
   password: string;
   password_confirm: string;
 }
 
 export interface SaisieEtablissement {
   organization_name: string;
-  organization_phone: string;
   business_type: TypeEtablissement;
   currency: string;
   country: string;
+  /**
+   * Facultatif. Absent ou vide : la clé ne part pas, et un serveur dont le
+   * parrainage est éteint ne la voit jamais.
+   */
+  referral_code?: string;
 }
 
 /** À quelle étape l'inscription a échoué. Ce n'est pas la même conséquence. */

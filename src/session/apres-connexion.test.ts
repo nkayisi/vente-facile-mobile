@@ -26,6 +26,18 @@ describe("etapeApresConnexion", () => {
     ).toBe("demander");
   });
 
+  it("renvoie un compte du réseau vers son espace, avant même le mot de passe", () => {
+    for (const mustChangePassword of [true, false]) {
+      expect(
+        etapeApresConnexion({ organizations: [], mustChangePassword, espace: "parrainage" }).type
+      ).toBe("compte_parrainage");
+    }
+    // Un marchand (aucun espace) garde son parcours.
+    expect(etapeApresConnexion({ organizations: [org("a")], mustChangePassword: false, espace: null }).type).toBe(
+      "choisir_d_office"
+    );
+  });
+
   it("nomme l'absence d'établissement", () => {
     expect(etapeApresConnexion({ organizations: [], mustChangePassword: false }).type).toBe(
       "aucun_etablissement"

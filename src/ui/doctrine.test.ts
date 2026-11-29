@@ -2948,13 +2948,21 @@ describe("la liste des devises n'a qu'une seule source", () => {
     expect(sources.some((f) => f.endsWith(ECRAN))).toBe(true);
   });
 
-  it("l'écran d'inscription tire ses devises du paquet partagé", () => {
-    // ⚠ HORS COMMENTAIRES, et c'est la mesure qui l'impose : l'en-tête du
-    // fichier NOMME `SUPPORTED_CURRENCIES` pour expliquer d'où vient la liste.
-    // Lu brut, ce test restait vert alors qu'on venait de remettre une liste
-    // écrite à la main juste en dessous.
+  it("l'écran d'inscription tire ses devises du paquet partagé, par le pays", () => {
+    // ⚠ HORS COMMENTAIRES, et c'est la mesure qui l'impose : un en-tête qui
+    // NOMME la source pour l'expliquer laissait ce test vert alors qu'on venait
+    // de remettre une liste écrite à la main juste en dessous.
+    //
+    // Depuis le 2026-11-29 le pays décide des devises proposées : l'écran passe
+    // par `devisesDuPays`, qui lit la table du noyau (`getCountryByValue`,
+    // `SUPPORTED_CURRENCIES`) sans en recopier aucune.
     const code = sansCommentaires(readFileSync(join(RACINE, ECRAN), "utf8"));
-    expect(code).toContain("SUPPORTED_CURRENCIES");
+    expect(code).toContain("devisesDuPays");
+    const regle = sansCommentaires(
+      readFileSync(join(RACINE, "features/inscription/pays-et-devises.ts"), "utf8"),
+    );
+    expect(regle).toContain("SUPPORTED_CURRENCIES");
+    expect(regle).toContain("getCountryByValue");
   });
 
   it("aucun écran ne fabrique une liste de codes de devise", () => {
@@ -3023,9 +3031,11 @@ describe("le pays d'un établissement n'est jamais écrit en dur", () => {
   });
 
   it("l'écran d'inscription tire ses pays du paquet partagé", () => {
+    // Le pays vient AVANT la devise et décide des devises proposées : changer
+    // de pays efface celle qu'il n'emploie pas, sans en choisir une autre.
     const code = sansCommentaires(readFileSync(join(RACINE, ECRAN), "utf8"));
     expect(code).toContain("SUPPORTED_COUNTRIES");
-    expect(code).toContain("defaultCountryForCurrency");
+    expect(code).toContain("deviseApresChangementDePays");
   });
 });
 

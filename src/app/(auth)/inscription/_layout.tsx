@@ -16,21 +16,19 @@ import NetInfo from "@react-native-community/netinfo";
 
 import { DEFAULT_COUNTRY } from "@vente-facile/core";
 
+import { AUCUNE_DEVISE } from "@/features/inscription/pays-et-devises";
 import type { SaisieCompte, TypeEtablissement } from "@/session/session";
 import { HorsLigneBloquant, Screen } from "@/ui";
 
 export interface SaisieInscription extends SaisieCompte {
   organization_name: string;
-  organization_phone: string;
   business_type: TypeEtablissement;
-  currency: string;
+  /** Le pays vient AVANT la devise : il décide des devises proposées. */
   country: string;
-  /**
-   * Le pays a-t-il été choisi À LA MAIN ? Tant que non, il suit la devise ;
-   * ensuite il est au marchand. Il vit ici et non dans l'écran : revenir à
-   * l'étape précédente démonte l'écran, et le choix serait oublié.
-   */
-  paysChoisi: boolean;
+  /** Vide tant que le marchand ne l'a pas choisie : aucune n'est présélectionnée. */
+  currency: string;
+  /** Le code de parrainage, facultatif. */
+  referral_code: string;
 }
 
 const VIDE: SaisieInscription = {
@@ -41,11 +39,10 @@ const VIDE: SaisieInscription = {
   password: "",
   password_confirm: "",
   organization_name: "",
-  organization_phone: "",
   business_type: "boutique",
-  currency: "CDF",
   country: DEFAULT_COUNTRY,
-  paysChoisi: false,
+  currency: AUCUNE_DEVISE,
+  referral_code: "",
 };
 
 interface Contexte {
