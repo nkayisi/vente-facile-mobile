@@ -32,7 +32,54 @@ publication, et ce qu'on envoie aux marchands.
 
 ---
 
+## 3.2.0 (`versionCode` 14) · le comptoir, l'imprimante et la journée
+
+Les utilisateurs du Play Store sont en **3.0.0** : la 3.1.0 n'a jamais été publiée
+(voir sa section). Cette note couvre donc tout depuis la 3.0.0, tablette comprise.
+
+### Français (`fr-FR`) · 470 caractères
+
+```
+Vente Facile 3.2
+
+• S'adapte aux tablettes, en portrait comme en paysage. Sur téléphone, rien ne change.
+• Comptoir plus lisible : prix avec leur équivalent, total affiché dans la devise que le client paie.
+• Lecteur de codes intégré, imprimantes USB et réseau.
+• « Ma journée » : vos ventes, encaissements et dépenses du jour, même sans réseau.
+• Le logo de votre boutique sur les tickets, les photos des articles visibles partout.
+• Code de parrainage à l'inscription.
+```
+
+### Ce que porte cette version
+
+Référence interne, pas du texte de magasin.
+
+- Tout ce que portait la 3.1.0 (disposition adaptative, comptoir au scan, dépense payée hors
+  ligne, création d'article depuis une recherche, repli du Keystore)
+- Comptoir : cartes, prix avec équivalent, devise active à l'encaissement, après-vente en
+  modale ; règles de la carte et de l'encaissement venues de `core` v0.9.5
+- ⚠ Deux modules natifs locaux (`lecteur-codes`, `imprimante-cablee`) : nouveau binaire
+  obligatoire, aucune mise à jour par-dessus l'air
+- « Ma journée » calculée sur le terminal, hors ligne, avec ses filtres et son ticket ; le
+  document A4 exige le réseau
+- Rapports : « Tous » se demande au serveur
+- Logo des tickets servi par le serveur et gardé hors ligne ; photos d'articles préchargées ;
+  les envois de fichiers (photo, import, logo) partent enfin
+- Inscription : téléphone du propriétaire seul, pays avant devise, code de parrainage
+- ⚠ Ordre de déploiement : le serveur avant ce binaire (vérifié le 2026-11-30, la production
+  porte toutes ses routes)
+- Livrée en **deux formats, même code, même `versionCode`** : l'AAB pour le Play Store, et un
+  APK universel tiré de cet AAB (`bundletool`) pour les terminaux sans Play Store. ⚠ Les deux
+  ne sont pas interchangeables sur un même appareil : l'APK est signé de `smizone.keystore`,
+  la version du Play Store de la clé de signature d'application déclarée dans Play Console
+  (celle de Google par défaut). Un appareil reste sur le canal par lequel il a été installé
+
+---
+
 ## 3.1.0 (`versionCode` 13) · la même application, sur toutes les tailles d'écran
+
+> ⚠ **Jamais publiée en production.** Compilée le 2026-11-21 pour la préproduction seule
+> (`com.smizone.app.preview`). Son contenu est repris par la 3.2.0.
 
 ### Français (`fr-FR`) · 454 caractères
 
