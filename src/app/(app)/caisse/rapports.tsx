@@ -21,9 +21,20 @@
  * │ lirait « rien à signaler », ce qui est faux.                             │
  * └──────────────────────────────────────────────────────────────────────────┘
  *
- * ⚠ AUCUNE SOMME INTER-DEVISES. Chaque tableau porte sa colonne « Devise » et
- * chaque montant est écrit dans la sienne : un tiroir contient des liasses
- * distinctes, et le back-office ventile de la même façon.
+ * ⚠ AUCUNE SOMME INTER-DEVISES. Chaque tableau pose UNE COLONNE PAR DEVISE,
+ * comme les documents : un tiroir contient des liasses distinctes, et une
+ * colonne « Devise » qui empilait les monnaies dans un même « Montant » ne se
+ * lisait plus d'un coup d'œil. Une cellule qui ne concerne pas sa devise
+ * reste vide, pas à zéro.
+ *
+ * ┌──────────────────────────────────────────────────────────────────────────┐
+ * │ LE BILAN DE CAISSE S'AJOUTE, IL NE REMPLACE RIEN.                       │
+ * │                                                                          │
+ * │ Sur le mois, l'année et la période, un bouton ouvre l'Actif, le Passif   │
+ * │ et la Synthèse (`features/caisse/feuille-bilan.tsx`), et « Exporter »    │
+ * │ propose leurs trois documents à côté du rapport. Le journalier n'a pas   │
+ * │ de bilan : il ne se tire pas sur une journée.                            │
+ * └──────────────────────────────────────────────────────────────────────────┘
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
@@ -42,15 +53,39 @@ import {
   type RapportCaisse,
 } from "@/data/rapports-caisse";
 import { libelleTypeCaisse } from "@/data/types-caisse";
-import { FeuilleFormat } from "@/features/export/feuille-format";
+import { FeuilleBilan } from "@/features/caisse/feuille-bilan";
+import {
+  accentDeLigne,
+  cellulesDeLaPeriode,
+  COLONNES_DE_CAISSE,
+  enteteDeColonne,
+  lignesDesSoldes,
+  porteeAvecBilan,
+  texteDuMontant,
+  titreDeVue,
+  VUES_BILAN,
+  type LigneDeSoldes,
+  type MontantsParDevise,
+  type PeriodePivotee,
+  type VueBilan,
+} from "@/features/caisse/rapport-caisse";
+import { FeuilleFormat, type DocumentPropose } from "@/features/export/feuille-format";
 import { telechargerDocument, type FormatExport } from "@/features/export/telecharger";
 import {
-  AppBar, Badge, ChampDate, Chip, ChipRow, ErrorState,
+  AppBar, Button, ChampDate, Chip, ChipRow, ErrorState,
   IconButton, Screen, Section, Segmented, Spinner, StatStrip, StatStripItem,
   Tableau, Text, useToast, type ColonneTableau,
 } from "@/ui";
 
 const URL_EXPORT = "/cash-movements/export-report/";
+
+/** Le document « rapport » de l'onglet, à côté des trois vues du bilan. */
+type DocumentDeCaisse = "mouvements" | VueBilan;
+
+const DOCUMENTS_AVEC_BILAN: DocumentPropose[] = [
+  { valeur: "mouvements", label: "Rapport" },
+  ...VUES_BILAN.map((v) => ({ valeur: v.valeur, label: v.label })),
+];
 
 /** Les douze derniers mois et les cinq dernières années : il n'y a pas de sélecteur natif. */
 function moisDeLAnnee(): { valeur: string; label: string }[] {
@@ -92,6 +127,16 @@ export default function RapportsCaisse() {
   const [erreur, setErreur] = useState<string | null>(null);
   const [feuille, setFeuille] = useState(false);
   const [envoiExport, setEnvoiExport] = useState(false);
+  const [bilanOuvert, setBilanOuvert] = useState(false);
+  const [choixDocument, setChoixDocument] = useState<DocumentDeCaisse>("mouvements");
+
+  const avecBilan = porteeAvecBilan(portee);
+  /**
+   * Le document que produit « Exporter ». Sur la journée, il n'y a que le
+   * rapport : un choix resté sur « Actif » depuis le mois ne s'y applique pas,
+   * sans qu'il faille le remettre à zéro à chaque changement d'onglet.
+   */
+  const documentExporte: DocumentDeCaisse = avecBilan ? choixDocument : "mouvements";
 
   const fenetre: FenetreCaisse = useMemo(
     () => ({ portee, jour, annee, mois, debut, fin }),
@@ -123,7 +168,7 @@ export default function RapportsCaisse() {
     setChargement(true);
     setErreur(null);
     try {
-      setRapport(await chargerRapportCaisse(fenetre, libelle));
+      setRapport(await chargerRapportCaisse(fenetre, libelle, money.primaryCode));
     } catch (e) {
       setErreur(
         enLigne
@@ -136,7 +181,7 @@ export default function RapportsCaisse() {
     } finally {
       setChargement(false);
     }
-  }, [fenetre, libelle, enLigne]);
+  }, [fenetre, libelle, enLigne, money.primaryCode]);
 
   useEffect(() => {
     void charger();
@@ -150,12 +195,18 @@ export default function RapportsCaisse() {
         URL_EXPORT,
         // `scope` NOMME le rapport, les autres paramètres le DÉLIMITENT.
         // La même construction que la lecture : le fichier ne peut donc pas
-        // couvrir un autre périmètre que l'écran qui l'a déclenché.
-        { scope: portee, ...parametresFenetre(fenetre) },
+        // couvrir un autre périmètre que l'écran qui l'a déclenché. Une vue
+        // du bilan sort ici dans l'ordre alphabétique ; la feuille du bilan,
+        // elle, transmet le tri affiché.
+        {
+          scope: portee,
+          ...parametresFenetre(fenetre),
+          vue: documentExporte === "mouvements" ? undefined : documentExporte,
+        },
         format,
         // La PÉRIODE nomme le fichier, jamais la date du jour : deux tirages
         // de deux mois s'écraseraient sinon sous un seul nom.
-        `${TITRES_CAISSE[portee]} ${libelle}`
+        `${documentExporte === "mouvements" ? TITRES_CAISSE[portee] : titreDeVue(documentExporte)} ${libelle}`
       );
     } catch (e) {
       toast.erreur(e instanceof Error ? e.message : "L'export n'a pas pu être produit.");
@@ -209,6 +260,20 @@ export default function RapportsCaisse() {
           onFin={setFin}
         />
 
+        {avecBilan ? (
+          <View className="items-start">
+            <Button
+              variant="outline"
+              leftIcon="Calculator"
+              onPress={() => setBilanOuvert(true)}
+              // Le bilan est calculé par le serveur, comme le rapport.
+              disabled={!enLigne}
+            >
+              Bilan de caisse
+            </Button>
+          </View>
+        ) : null}
+
         {chargement && !rapport ? (
           <View className="items-center py-12">
             <Spinner />
@@ -232,9 +297,22 @@ export default function RapportsCaisse() {
         ouvert={feuille}
         onFermer={() => setFeuille(false)}
         onChoisir={(f) => void exporter(f)}
-        titre={TITRES_CAISSE[portee]}
+        // Avec plusieurs documents, le titre ne nomme pas le rapport : la
+        // feuille dirait « Rapport annuel de caisse » au-dessus d'« Actif ».
+        titre={avecBilan ? "Exporter" : TITRES_CAISSE[portee]}
         envoi={envoiExport}
+        documents={avecBilan ? DOCUMENTS_AVEC_BILAN : undefined}
+        document={documentExporte}
+        onDocument={(v) => setChoixDocument(v as DocumentDeCaisse)}
       />
+
+      {bilanOuvert && avecBilan ? (
+        <FeuilleBilan
+          fenetre={fenetre}
+          libelle={libelle}
+          onFermer={() => setBilanOuvert(false)}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -383,46 +461,43 @@ function CorpsRapport({
     </StatStripItem>
   );
 
-  const colonnesDevise: ColonneTableau<(typeof r.parDevise)[number]>[] = [
-    { cle: "devise", entete: "Devise", largeur: 80, valeur: (l) => l.devise },
-    { cle: "ouv", entete: "Ouverture", largeur: 120, mesure: true, valeur: (l) => m(l.ouverture, l.devise) },
-    { cle: "in", entete: "Entrées", largeur: 120, mesure: true, valeur: (l) => m(l.entrees, l.devise) },
-    { cle: "out", entete: "Sorties", largeur: 120, mesure: true, valeur: (l) => m(l.sorties, l.devise) },
-    { cle: "net", entete: "Net", largeur: 120, mesure: true, valeur: (l) => m(l.net, l.devise) },
-    { cle: "clo", entete: "Clôture", largeur: 130, mesure: true, valeur: (l) => m(l.cloture, l.devise) },
+  /** Le montant d'une cellule, sans symbole : l'en-tête porte déjà la devise. */
+  const formater = (montant: string, devise: string) => money.amountOnly(montant, devise);
+  const TON = { entree: "text-success", sortie: "text-destructive" } as const;
+
+  /**
+   * Les colonnes d'argent : « Entrées », « Sorties » et « Solde » POUR CHAQUE
+   * DEVISE, comme les documents. Une entrée en vert, une sortie en rouge, un
+   * solde neutre.
+   */
+  const colonnesDArgent = <T,>(cellules: (l: T) => MontantsParDevise): ColonneTableau<T>[] =>
+    r.devises.flatMap((devise) =>
+      COLONNES_DE_CAISSE.map((c) => ({
+        cle: `${c.cle}:${devise}`,
+        entete: enteteDeColonne(c.intitule, devise),
+        // 120 points : un montant en francs à sept chiffres, sans repli.
+        largeur: 120,
+        mesure: true,
+        valeur: (l: T) => texteDuMontant(cellules(l)[devise]?.[c.cle]?.toString(), devise, formater),
+        ton: (l: T) => (c.ton && cellules(l)[devise]?.[c.cle] ? TON[c.ton] : null),
+      }))
+    );
+
+  /** Les soldes : un relevé par ligne, une colonne par devise. */
+  const colonnesSoldes: ColonneTableau<LigneDeSoldes>[] = [
+    { cle: "releve", entete: "Relevé", largeur: 150, valeur: (l) => l.libelle },
+    ...r.devises.map<ColonneTableau<LigneDeSoldes>>((devise) => ({
+      cle: `devise:${devise}`,
+      entete: devise,
+      largeur: 130,
+      mesure: true,
+      valeur: (l) => texteDuMontant(l.montants[devise]?.toString(), devise, formater),
+    })),
   ];
 
-  const colonnesType: ColonneTableau<(typeof r.parType)[number]>[] = [
-    { cle: "type", entete: "Type", largeur: 170, valeur: (l) => libelleTypeCaisse(l.type) },
-    { cle: "devise", entete: "Devise", largeur: 80, valeur: (l) => l.devise },
-    {
-      cle: "sens",
-      entete: "Sens",
-      largeur: 100,
-      valeur: (l) => (l.entree ? "Entrée" : "Sortie"),
-      rendu: (l) => (
-        <Badge tone={l.entree ? "success" : "destructive"}>
-          {l.entree ? "Entrée" : "Sortie"}
-        </Badge>
-      ),
-    },
-    { cle: "n", entete: "Nombre", largeur: 90, mesure: true, valeur: (l) => String(l.nombre) },
-    { cle: "total", entete: "Total", largeur: 130, mesure: true, valeur: (l) => m(l.total, l.devise) },
-  ];
-
-  const colonnesSeau: ColonneTableau<(typeof r.seaux)[number]>[] = [
-    { cle: "cle", entete: r.libelleSeau, largeur: 130, valeur: (l) => l.cle },
-    { cle: "devise", entete: "Devise", largeur: 80, valeur: (l) => l.devise },
-    { cle: "in", entete: "Entrées", largeur: 130, mesure: true, valeur: (l) => m(l.entrees, l.devise) },
-    { cle: "out", entete: "Sorties", largeur: 130, mesure: true, valeur: (l) => m(l.sorties, l.devise) },
-    { cle: "n", entete: "Nombre", largeur: 90, mesure: true, valeur: (l) => String(l.nombre) },
-  ];
-
-  const colonnesCategorie: ColonneTableau<(typeof r.depensesParCategorie)[number]>[] = [
-    { cle: "cat", entete: "Catégorie", largeur: 180, valeur: (l) => l.categorie },
-    { cle: "devise", entete: "Devise", largeur: 80, valeur: (l) => l.devise },
-    { cle: "n", entete: "Nombre", largeur: 90, mesure: true, valeur: (l) => String(l.nombre) },
-    { cle: "total", entete: "Total", largeur: 140, mesure: true, valeur: (l) => m(l.total, l.devise) },
+  const colonnesPeriode: ColonneTableau<PeriodePivotee>[] = [
+    { cle: "periode", entete: r.libellePeriode, largeur: 110, valeur: (l) => l.label },
+    ...colonnesDArgent<PeriodePivotee>(cellulesDeLaPeriode),
   ];
 
   const colonnesMouvement: ColonneTableau<(typeof r.mouvements)[number]>[] = [
@@ -437,20 +512,9 @@ function CorpsRapport({
     { cle: "ref", entete: "Référence", largeur: 150, valeur: (l) => l.reference },
     { cle: "type", entete: "Type", largeur: 160, valeur: (l) => libelleTypeCaisse(l.type) },
     { cle: "desc", entete: "Description", largeur: 200, valeur: (l) => l.description || "-" },
-    {
-      cle: "montant",
-      entete: "Montant",
-      largeur: 140,
-      mesure: true,
-      valeur: (l) => `${l.entree ? "+" : "-"}${m(l.montant, l.devise)}`,
-    },
-    {
-      cle: "solde",
-      entete: "Solde après",
-      largeur: 140,
-      mesure: true,
-      valeur: (l) => m(l.soldeApres, l.devise),
-    },
+    // Le solde de chaque colonne est le solde COURANT du serveur, sur la
+    // journée entière : voir `data/rapports-caisse.ts`.
+    ...colonnesDArgent<(typeof r.mouvements)[number]>((l) => l.cellules),
   ];
 
   return (
@@ -464,44 +528,21 @@ function CorpsRapport({
 
       <Section title="Soldes par devise">
         <Tableau
-          colonnes={colonnesDevise}
-          lignes={r.parDevise}
-          cle={(l) => l.devise}
-          messageVide="Aucun mouvement sur cette période."
-        />
-      </Section>
-
-      <Section title="Résumé par type">
-        <Tableau
-          colonnes={colonnesType}
-          lignes={r.parType}
-          cle={(l, i) => `${l.devise}-${l.type}-${i}`}
-          messageVide="Aucun mouvement sur cette période."
+          colonnes={colonnesSoldes}
+          lignes={lignesDesSoldes(r.soldes)}
+          cle={(l) => l.cle}
+          accent={(l) => accentDeLigne(l.style)}
         />
       </Section>
 
       {/* Le journalier n'a pas de découpage temporel : il EST une journée. */}
       {portee !== "daily" ? (
-        <Section title={`Détail par ${r.libelleSeau.toLowerCase()}`}>
+        <Section title={`Détail par ${r.libellePeriode === "Mois" ? "mois" : "jour"}`}>
           <Tableau
-            colonnes={colonnesSeau}
-            lignes={r.seaux}
-            cle={(l, i) => `${l.cle}-${l.devise}-${i}`}
+            colonnes={colonnesPeriode}
+            lignes={r.periodes}
+            cle={(l) => l.key}
             messageVide="Aucun mouvement sur cette période."
-          />
-        </Section>
-      ) : null}
-
-      {/* Les dépenses par catégorie ne sont rendues que hors journalier, comme
-          au back-office : sur une seule journée le tableau des mouvements les
-          porte déjà, ligne à ligne. */}
-      {portee !== "daily" ? (
-        <Section title="Dépenses par catégorie">
-          <Tableau
-            colonnes={colonnesCategorie}
-            lignes={r.depensesParCategorie}
-            cle={(l, i) => `${l.categorie}-${l.devise}-${i}`}
-            messageVide="Aucune dépense sur cette période."
           />
         </Section>
       ) : null}

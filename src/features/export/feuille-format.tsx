@@ -20,8 +20,16 @@ import type { FormatExport } from "@/features/export/telecharger";
 import { Divider } from "@/ui/divider";
 import { Banner } from "@/ui/feedback";
 import { ListItem } from "@/ui/list-item";
+import { Segmented } from "@/ui/segmented";
 import { Sheet } from "@/ui/sheet";
+import { Text } from "@/ui/text";
 import type { IconName } from "@/ui/icon";
+
+/** Un document qu'un même écran sait produire (le rapport, l'actif…). */
+export interface DocumentPropose {
+  valeur: string;
+  label: string;
+}
 
 /**
  * Ce que chaque format donne, dit dans les mots du marchand.
@@ -70,11 +78,25 @@ export function FeuilleFormat({
   titre = "Exporter",
   avertissement,
   envoi,
+  documents,
+  document,
+  onDocument,
 }: {
   ouvert: boolean;
   onFermer: () => void;
   onChoisir: (format: FormatExport) => void;
   titre?: string;
+  /**
+   * Plusieurs documents pour un même écran : les rapports de caisse du mois,
+   * de l'année et de la période proposent aussi l'Actif, le Passif et la
+   * Synthèse. Le choix se fait EN TÊTE de la même feuille, avant le format :
+   * une seconde feuille ne s'empile pas sur la première. Sans `documents`,
+   * rien ne change pour l'historique, les créances ou les niveaux de stock.
+   */
+  documents?: DocumentPropose[];
+  /** Le document retenu, tenu par l'écran qui produit le fichier. */
+  document?: string;
+  onDocument?: (valeur: string) => void;
   /**
    * Ce que le document NE DIRA PAS, annoncé avant le choix.
    *
@@ -94,6 +116,15 @@ export function FeuilleFormat({
             pour cent, et le texte sortait délavé au point d'être illisible. */}
         {avertissement ? (
           <Banner tone="warning" title="Document incomplet" message={avertissement} />
+        ) : null}
+
+        {documents && documents.length > 1 && document && onDocument ? (
+          <View>
+            <Text variant="label" className="mb-1.5">
+              Document
+            </Text>
+            <Segmented options={documents} valeur={document} onChange={onDocument} />
+          </View>
         ) : null}
 
         {/* ┌──────────────────────────────────────────────────────────────────┐

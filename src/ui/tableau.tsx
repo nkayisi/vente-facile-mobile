@@ -59,12 +59,37 @@ export interface ColonneTableau<T> {
   sousValeur?: (ligne: T) => string | null;
   /** Rendu libre, pour un badge de statut ou une pastille de rang. */
   rendu?: (ligne: T, index: number) => React.ReactNode;
+  /**
+   * La couleur d'une cellule (`text-success`, `text-destructive`), sans
+   * renoncer au rendu par défaut : un `rendu` libre perdrait le relief des
+   * lignes de total.
+   */
+  ton?: (ligne: T) => string | null | undefined;
 }
+
+/**
+ * Une ligne en relief : une sous-ligne, un total, ou le total final.
+ *
+ * ⚠ Le relief passe par une FAMILLE de police, jamais par un poids : sur
+ * Android une famille personnalisée ne synthétise pas les graisses, et
+ * `font-semibold` sur Inter rendrait du regular sans rien dire.
+ *
+ * Une SOUS-LIGNE (« Encaissé », sous « Ventes ») se lit en retrait et en
+ * sourdine : elle détaille la ligne du dessus, elle ne s'y ajoute pas.
+ */
+export type AccentDeLigne = "detail" | "total" | "grand_total";
+
+const CLASSE_DE_L_ACCENT: Record<AccentDeLigne, string> = {
+  detail: "text-muted-foreground",
+  total: "font-sans-semibold",
+  grand_total: "font-sans-bold",
+};
 
 export function Tableau<T>({
   colonnes,
   lignes,
   cle,
+  accent,
   // ⚠ `messageVide`, et NON `vide` : ce dernier nom est celui du repli d'un
   // RELEVÉ (`MultiCurrencyTotal`), où une phrase à la place d'un montant est
   // proscrite - un cadran se lit en balayant une colonne de chiffres. Un
@@ -78,6 +103,8 @@ export function Tableau<T>({
   lignes: T[];
   cle: (ligne: T, index: number) => string;
   messageVide?: string;
+  /** Le relief d'une ligne : un total garde ses colonnes, plus appuyé. */
+  accent?: (ligne: T) => AccentDeLigne | undefined;
 }) {
   const [largeurVue, setLargeurVue] = useState(0);
   const largeurNaturelle = colonnes.reduce((s, c) => s + c.largeur, 0);
@@ -133,12 +160,19 @@ export function Tableau<T>({
             ))}
           </View>
 
-          {lignes.map((l, i) => (
+          {lignes.map((l, i) => {
+            const relief = accent?.(l);
+            const famille = relief ? CLASSE_DE_L_ACCENT[relief] : "";
+            return (
             <View key={cle(l, i)}>
               {i > 0 ? <Divider /> : null}
-              <View className="flex-row py-2.5">
-                {colonnes.map((c) => (
-                  <View key={c.cle} style={{ width: largeurDe(c) }} className="pr-3">
+              <View className={`flex-row py-2.5 ${relief === "grand_total" ? "bg-muted" : ""}`}>
+                {colonnes.map((c, j) => (
+                  <View
+                    key={c.cle}
+                    style={{ width: largeurDe(c) }}
+                    className={relief === "detail" && j === 0 ? "pl-4 pr-3" : "pr-3"}
+                  >
                     {c.rendu ? (
                       <View className={c.mesure ? "items-end" : "items-start"}>
                         {c.rendu(l, i)}
@@ -149,7 +183,7 @@ export function Tableau<T>({
                           variant="bodySmall"
                           numeric={c.mesure}
                           numberOfLines={2}
-                          className={c.mesure ? "text-right" : ""}
+                          className={`${c.mesure ? "text-right" : ""} ${famille} ${c.ton?.(l) ?? ""}`.trim()}
                         >
                           {c.valeur(l)}
                         </Text>
@@ -169,7 +203,8 @@ export function Tableau<T>({
                 ))}
               </View>
             </View>
-          ))}
+            );
+          })}
         </View>
       </ScrollView>
 

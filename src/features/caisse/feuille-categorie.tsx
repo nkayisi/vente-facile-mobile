@@ -202,7 +202,9 @@ export function FeuilleCategorieCaisse({
           label="Active"
           aide={
             actif
-              ? "Elle est proposée à la saisie d'une dépense et d'un mouvement."
+              ? genre === "recette"
+                ? "Elle est proposée à la saisie d'un mouvement d'entrée."
+                : "Elle est proposée à la saisie d'une dépense et d'un mouvement."
               : "Elle disparaît des formulaires. L'historique la garde, et les rapports aussi."
           }
         />

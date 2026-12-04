@@ -48,9 +48,19 @@ const TABLES: Record<GenreCategorie, string[]> = {
   depense: ["expense_categories", "outbox_operations"],
 };
 
-const SINGULIER: Record<GenreCategorie, string> = {
-  recette: "type d'entrée",
-  depense: "catégorie de dépense",
+/**
+ * Le nom d'une rubrique avec son article : « type » est masculin, « catégorie »
+ * féminin, et un gabarit unique écrivait « un catégorie de dépense ».
+ */
+const NOM: Record<GenreCategorie, { un: string; aucun: string }> = {
+  recette: { un: "un type d'entrée", aucun: "Aucun type d'entrée" },
+  depense: { un: "une catégorie de dépense", aucun: "Aucune catégorie de dépense" },
+};
+
+/** Où une rubrique créée sert : une rubrique d'entrée n'a rien à faire dans une dépense. */
+const SERT: Record<GenreCategorie, string> = {
+  recette: "dans les mouvements d'entrée",
+  depense: "dans les dépenses comme dans les mouvements",
 };
 
 const PLURIEL: Record<GenreCategorie, string> = {
@@ -153,7 +163,7 @@ export default function CategoriesDeCaisse() {
             <SearchInput
               valeur={recherche}
               onChange={setRecherche}
-              placeholder={`Rechercher un ${SINGULIER[genre]}...`}
+              placeholder={`Rechercher ${NOM[genre].un}...`}
             />
             {enFile.length > 0 ? (
               <BandeauEnvoi
@@ -163,7 +173,11 @@ export default function CategoriesDeCaisse() {
                     ? "Une rubrique attend son envoi"
                     : `${enFile.length} rubriques attendent leur envoi`
                 }
-                consequence="Elles sont déjà utilisables ici, dans les dépenses comme dans les mouvements."
+                consequence={
+                  enFile.length === 1
+                    ? `Elle est déjà utilisable ici, ${SERT[genre]}.`
+                    : `Elles sont déjà utilisables ici, ${SERT[genre]}.`
+                }
               />
             ) : null}
           </View>
@@ -173,7 +187,7 @@ export default function CategoriesDeCaisse() {
             ? {
                 icon: "Search",
                 titre: "Aucun résultat",
-                message: `Aucun ${SINGULIER[genre]} ne correspond à « ${recherche.trim()} ».`,
+                message: `${NOM[genre].aucun} ne correspond à « ${recherche.trim()} ».`,
                 action: {
                   label: "Effacer la recherche",
                   onPress: () => setRecherche(""),
@@ -181,10 +195,10 @@ export default function CategoriesDeCaisse() {
               }
             : {
                 icon: genre === "recette" ? "ArrowDownRight" : "Receipt",
-                titre: `Aucun ${SINGULIER[genre]}`,
+                titre: NOM[genre].aucun,
                 message:
                   genre === "recette"
-                    ? "Créez un type d'entrée pour classer les apports de fonds."
+                    ? "Créez un type d'entrée pour classer ce qui entre dans la caisse."
                     : "Créez une catégorie pour classer vos charges.",
               }
         }

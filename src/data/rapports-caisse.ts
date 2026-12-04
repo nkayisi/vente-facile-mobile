@@ -20,6 +20,15 @@
  * empêcher. C'est la règle déjà posée sur `data/rapports.ts`.
  */
 import { api } from "@/api/client";
+import {
+  cellulesDuMouvement,
+  devisesDuRapport,
+  type BilanCaisse,
+  type MontantsParDevise,
+  type PeriodePivotee,
+  type SoldesDeDevise,
+  type TriDuBilan,
+} from "@/features/caisse/rapport-caisse";
 
 export type PorteeRapportCaisse = "daily" | "monthly" | "annual" | "custom";
 
@@ -48,53 +57,36 @@ export interface LigneDevise {
   cloture: number;
 }
 
-export interface LigneType {
-  devise: string;
-  type: string;
-  entree: boolean;
-  total: number;
-  nombre: number;
-}
-
-/** Un seau temporel : une journée pour le mois, un mois pour l'année. */
-export interface Seau {
-  cle: string;
-  devise: string;
-  entrees: number;
-  sorties: number;
-  nombre: number;
-}
-
-export interface LigneCategorieDepense {
-  devise: string;
-  categorie: string;
-  couleur: string | null;
-  total: number;
-  nombre: number;
-}
-
 export interface MouvementRapport {
   id: string;
   reference: string;
   type: string;
   entree: boolean;
   description: string;
-  montant: number;
-  devise: string;
-  soldeApres: number;
   date: string;
+  /**
+   * Ses cellules d'argent : seules celles de SA devise sont remplies, et son
+   * solde est le solde COURANT que le serveur a calculé sur la journée entière.
+   */
+  cellules: MontantsParDevise;
 }
 
 export interface RapportCaisse {
   /** Ce que la fenêtre recouvre, en toutes lettres. */
   libelle: string;
+  /** Les devises du rapport, une colonne chacune : la principale en tête. */
+  devises: string[];
+  /** Les soldes par devise, tels que le serveur les rend. */
+  soldes: SoldesDeDevise[];
   parDevise: LigneDevise[];
-  parType: LigneType[];
-  /** Vide sur le journalier : il n'a pas de découpage temporel. */
-  seaux: Seau[];
-  /** L'intitulé de la colonne des seaux : « Date » ou « Mois ». */
-  libelleSeau: string;
-  depensesParCategorie: LigneCategorieDepense[];
+  /**
+   * Le détail par jour (ou par mois), DÉJÀ pivoté par le serveur : chaque
+   * devise sur chaque période, son solde reporté. Vide sur le journalier,
+   * qui n'a pas de découpage temporel.
+   */
+  periodes: PeriodePivotee[];
+  /** L'intitulé de la colonne du détail : « Date » ou « Mois ». */
+  libellePeriode: string;
   /** Les mouvements de la journée. Vide hors journalier. */
   mouvements: MouvementRapport[];
   /** Le total des mouvements de la journée, jamais la page chargée. */
@@ -115,28 +107,6 @@ interface BrutDevise {
   net: string;
   closing_balance: string;
 }
-interface BrutType {
-  currency: string;
-  movement_type: string;
-  direction: string;
-  total: string;
-  count: number;
-}
-interface BrutSeau {
-  day?: string;
-  month?: string;
-  currency: string;
-  total_in: string;
-  total_out: string;
-  count: number;
-}
-interface BrutCategorie {
-  currency: string;
-  expense__category__name: string | null;
-  expense__category__color: string | null;
-  total: string;
-  count: number;
-}
 interface BrutMouvement {
   id: string;
   reference: string;
@@ -146,14 +116,18 @@ interface BrutMouvement {
   amount: string;
   currency: string;
   balance_after: string;
+  /**
+   * Le solde de SA devise après ce mouvement, calculé par le serveur sur la
+   * journée entière (`soldes.soldes_courants`). Absent d'un serveur antérieur :
+   * on retombe alors sur `balance_after`, le solde stocké.
+   */
+  running_balance?: string | null;
   movement_date: string;
 }
 interface BrutRapport {
+  currencies?: string[];
   by_currency?: BrutDevise[];
-  by_type?: BrutType[];
-  by_day?: BrutSeau[];
-  by_month?: BrutSeau[];
-  expense_by_category?: BrutCategorie[];
+  periods?: PeriodePivotee[];
   count?: number;
   movements?: { results: BrutMouvement[]; count: number };
 }
@@ -166,37 +140,6 @@ const devises = (l: BrutDevise[] = []): LigneDevise[] =>
     sorties: nb(r.total_out),
     net: nb(r.net),
     cloture: nb(r.closing_balance),
-  }));
-
-const types = (l: BrutType[] = []): LigneType[] =>
-  l.map((r) => ({
-    devise: r.currency,
-    type: r.movement_type,
-    entree: r.direction === "in",
-    total: nb(r.total),
-    nombre: nb(r.count),
-  }));
-
-const seaux = (l: BrutSeau[] = []): Seau[] =>
-  l.map((r) => ({
-    // La clé du serveur est déjà une chaîne de date ; on ne la reformate pas
-    // ici, l'écran s'en charge - ce module ne fait que réétiqueter.
-    cle: String(r.day ?? r.month ?? ""),
-    devise: r.currency,
-    entrees: nb(r.total_in),
-    sorties: nb(r.total_out),
-    nombre: nb(r.count),
-  }));
-
-const categories = (l: BrutCategorie[] = []): LigneCategorieDepense[] =>
-  l.map((r) => ({
-    devise: r.currency,
-    // Une dépense sans catégorie se DIT : « Sans catégorie » est une
-    // information, une ligne vide se lit comme un défaut d'affichage.
-    categorie: r.expense__category__name || "Sans catégorie",
-    couleur: r.expense__category__color || null,
-    total: nb(r.total),
-    nombre: nb(r.count),
   }));
 
 /** Les paramètres de requête d'une portée. Ils servent AUSSI au document. */
@@ -240,40 +183,67 @@ const CHEMINS: Record<PorteeRapportCaisse, string> = {
   custom: "custom-report",
 };
 
-export async function chargerRapportCaisse(
-  f: FenetreCaisse,
-  libelle: string
-): Promise<RapportCaisse> {
-  const params = parametresFenetre(f);
+/** La requête d'une fenêtre, paramètres vides retirés. */
+function requeteDe(params: Record<string, string | undefined>): string {
   const requete = Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== "")
     .map(([k, v]) => `${k}=${encodeURIComponent(v as string)}`)
     .join("&");
+  return requete ? `?${requete}` : "";
+}
 
+/**
+ * Le rapport d'une fenêtre.
+ *
+ * `principale` ne sert qu'au rapport vide d'un serveur antérieur, qui ne
+ * nommait pas ses devises : un rapport compte toujours dans au moins une.
+ */
+export async function chargerRapportCaisse(
+  f: FenetreCaisse,
+  libelle: string,
+  principale: string
+): Promise<RapportCaisse> {
   const brut = await api.get<BrutRapport>(
-    `/cash-movements/${CHEMINS[f.portee]}/${requete ? `?${requete}` : ""}`
+    `/cash-movements/${CHEMINS[f.portee]}/${requeteDe(parametresFenetre(f))}`
   );
 
-  const parMois = f.portee === "annual";
   return {
     libelle,
+    devises: devisesDuRapport(brut, principale),
+    soldes: brut.by_currency ?? [],
     parDevise: devises(brut.by_currency),
-    parType: types(brut.by_type),
-    seaux: seaux(parMois ? brut.by_month : brut.by_day),
-    libelleSeau: parMois ? "Mois" : "Date",
-    depensesParCategorie: categories(brut.expense_by_category),
+    periodes: brut.periods ?? [],
+    libellePeriode: f.portee === "annual" ? "Mois" : "Date",
     mouvements: (brut.movements?.results ?? []).map((m) => ({
       id: m.id,
       reference: m.reference,
       type: m.movement_type,
       entree: m.direction === "in",
       description: m.description,
-      montant: nb(m.amount),
-      devise: m.currency,
-      soldeApres: nb(m.balance_after),
       date: m.movement_date,
+      // ⚠ Le solde COURANT, et non le `balance_after` stocké : celui-ci est
+      // faux après un mouvement rejoué hors ligne (il porte l'heure du geste),
+      // après une annulation, et pour un rôle qui ne voit pas tous les dépôts.
+      cellules: cellulesDuMouvement(m),
     })),
     nombreMouvements: nb(brut.movements?.count),
     nombre: nb(brut.count ?? brut.movements?.count),
   };
+}
+
+/**
+ * Le bilan de caisse (Actif, Passif, Synthèse) d'un mois, d'une année ou
+ * d'une période, dans le tri choisi.
+ *
+ * ⚠ Rien n'est réétiqueté ici : le serveur rend ses lignes DÉJÀ classées,
+ * triées, comptées et converties, et la feuille les pose telles quelles. Le
+ * document téléchargé lit exactement les mêmes.
+ */
+export async function chargerBilanCaisse(
+  f: FenetreCaisse,
+  tri: TriDuBilan
+): Promise<BilanCaisse> {
+  return api.get<BilanCaisse>(
+    `/cash-movements/bilan/${requeteDe({ scope: f.portee, ...parametresFenetre(f), tri })}`
+  );
 }
