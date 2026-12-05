@@ -24,9 +24,8 @@
 import { View } from "react-native";
 import { router } from "expo-router";
 
-import { useDisposition } from "./disposition";
+import { useCibles, useDisposition } from "./disposition";
 import { useVoletDeFiche } from "./volet-fiche";
-import { HIT } from "./tokens";
 import { Icon } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
@@ -50,6 +49,7 @@ export function AppBar({
   // Même flèche que sur un téléphone (décision du 2026-11-21), et seule la
   // destination change : le volet se referme, la liste reste où elle était.
   const volet = useVoletDeFiche();
+  const { min: cible } = useCibles();
   const revientALaListe = volet !== null && onBack === undefined;
   return (
     <View
@@ -65,7 +65,7 @@ export function AppBar({
           accessibilityRole="button"
           accessibilityLabel={revientALaListe ? "Revenir à la liste" : "Revenir à la page précédente"}
           className="items-center justify-center rounded-lg"
-          style={{ width: HIT.min, height: HIT.min }}
+          style={{ width: cible, height: cible }}
         >
           <Icon name="ArrowLeft" size={20} />
         </Pressable>

@@ -178,12 +178,16 @@ export function themeVars(scheme: ColorScheme): Record<string, string> {
 
 /**
  * Rayons, en points. Le web pose `--radius: 0.5rem` et dérive le reste ;
- * 1 rem vaut 16 points sur mobile.
+ * 1 rem vaut 16 points sur mobile (`inlineRem: 16`, `metro.config.js`).
  */
 export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12, "2xl": 16, full: 9999 } as const;
 
 /**
- * Cibles tactiles. 44 points est le plancher partout ; le POS monte à 56, parce
- * qu'on y appuie vite, parfois avec un ongle, parfois avec un gant.
+ * Cibles tactiles, à l'échelle 1 : 48 points partout (Material), 56 au POS,
+ * parce qu'on y appuie vite, parfois avec un ongle, parfois avec un gant.
+ *
+ * ⚠ C'EST LE PLANCHER, PAS LA VALEUR À POSER. Sur un grand écran les cibles
+ * grandissent avec le texte : un composant lit `useCibles()`, jamais `HIT`.
+ * Voir `ui/cibles.ts`.
  */
-export const HIT = { min: 44, pos: 56 } as const;
+export const HIT = { min: 48, pos: 56 } as const;

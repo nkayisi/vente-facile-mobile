@@ -30,7 +30,7 @@ import {
   phraseDejaEnFile,
   usePropositionCreation,
 } from "@/features/inventaire/use-proposition-creation";
-import { Button, Icon, Pressable, Screen, Text, useDisposition } from "@/ui";
+import { Button, Icon, Pressable, Screen, Text, useDisposition, useCibles } from "@/ui";
 
 /**
  * Formats du commerce de détail, plus le QR (souvent le SKU, imprimé par le
@@ -54,6 +54,7 @@ const TEMPS_MORT_MS = 1200;
 const MEME_CODE_MS = 3000;
 
 export default function Scan() {
+  const { min: cible } = useCibles();
   // Le scan trouve ce que la grille trouve : TOUT le catalogue vendable. Un
   // lecteur qui refuserait ce que la recherche montre ferait chercher à la
   // main l'article qu'on vient de scanner.
@@ -225,7 +226,8 @@ export default function Scan() {
         <View className="absolute inset-x-0 top-0 flex-row items-center gap-2 px-2 pt-2">
           <Pressable
             onPress={() => router.back()}
-            className="h-11 w-11 items-center justify-center rounded-full bg-black/50"
+            className="items-center justify-center rounded-full bg-black/50"
+            style={{ width: cible, height: cible }}
             accessibilityLabel="Fermer le scanner"
           >
             <Icon name="X" size={24} />

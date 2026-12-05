@@ -23,7 +23,6 @@ import { compteursRubriques, listeArticles, type ArticleListe } from "@/data/art
 import { usePerimetreCatalogue } from "@/features/perimetre/use-perimetre-catalogue";
 import { useLecture } from "@/data/live";
 import { FeuilleImportArticles } from "@/features/inventaire/feuille-import";
-import { VignetteArticle } from "@/ui";
 import { useSession } from "@/session/provider";
 import {
   phraseDejaEnFile,
@@ -39,6 +38,7 @@ import {
   Screen,
   SearchInput,
   useListeFiche,
+  VignetteArticle,
 } from "@/ui";
 import { FicheArticle } from "@/features/inventaire/fiche-article";
 

@@ -192,7 +192,7 @@ function HaloImprimante() {
         />
       )}
       <View className="h-20 w-20 items-center justify-center rounded-full bg-primary/15">
-        <Icon name="Printer" size={34} color="primary" />
+        <Icon name="Printer" size={34} color="primary" fixe />
       </View>
       {reduit ? (
         <View className="absolute -bottom-1">
@@ -222,7 +222,7 @@ export function PanneauVenteTerminee({
       <View className="items-center">
         <Apparition>
           <View className="h-20 w-20 items-center justify-center rounded-full bg-success/15">
-            <Icon name="Check" size={40} color="success" />
+            <Icon name="Check" size={40} color="success" fixe />
           </View>
         </Apparition>
         <Text variant="h3" className="mt-4 text-center">

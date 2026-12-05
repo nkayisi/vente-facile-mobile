@@ -25,9 +25,11 @@ import { destinationDuPanier } from "@/features/pos/disposition-comptoir";
 import { allerALaSection } from "@/navigation/aller";
 import {
   AlertDialog, Banner, Divider, EmptyState, Icon, Pressable, Screen, Spinner, Text, useDisposition,
+  useCibles,
 } from "@/ui";
 
 export default function Attente() {
+  const { min: cible } = useCibles();
   const panier = usePanier();
   const chemin = usePathname();
   const { largeur: largeurPage } = useDisposition();
@@ -137,7 +139,8 @@ export default function Attente() {
       <View className="flex-row items-center gap-2 pt-2">
         <Pressable
           onPress={() => router.back()}
-          className="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
+          className="items-center justify-center rounded-full active:bg-muted"
+          style={{ width: cible, height: cible }}
           accessibilityLabel="Retour au comptoir"
         >
           <Icon name="ArrowLeft" size={24} />
@@ -196,7 +199,8 @@ export default function Attente() {
               <Pressable
                 onPress={() => setASupprimer(item)}
                 haptic="warning"
-                className="ml-2 h-11 w-11 items-center justify-center rounded-full active:bg-muted"
+                className="ml-2 items-center justify-center rounded-full active:bg-muted"
+                style={{ width: cible, height: cible }}
                 accessibilityLabel={`Supprimer le panier ${item.label}`}
               >
                 <Icon name="Trash2" size={18} color="mutedForeground" />

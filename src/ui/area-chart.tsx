@@ -40,9 +40,10 @@ import Svg, {
 
 import { indicesEtiquettes } from "@/features/tableau-de-bord/series";
 
-import { useDisposition } from "./disposition";
+import { useDisposition, useEchelleSysteme, useFacteurTexte } from "./disposition";
 import { Text } from "./text";
 import { useTheme } from "./theme";
+import { corpsDe, largeurEstimee } from "./typographie";
 
 export interface PointAire {
   label: string;
@@ -140,6 +141,12 @@ export function AreaChart({
   const hauteur = remplir ? Math.max(hauteurMin, hauteurMesuree) : hauteurMin;
   const [largeur, setLargeur] = useState(0);
   const [choisi, setChoisi] = useState<number | null>(null);
+  // AVANT le retour anticipé : un hook appelé sous condition change l'ordre
+  // des hooks d'un rendu à l'autre.
+  // Le facteur des étiquettes de l'axe : notre échelle ET la police du
+  // système (plafonnée), que `Text` leur applique. Les compter sans elle
+  // ferait se chevaucher les étiquettes d'un réglage agrandi.
+  const facteur = useFacteurTexte() * useEchelleSysteme();
 
   if (points.length === 0) return null;
 
@@ -172,7 +179,7 @@ export function AreaChart({
   // │ au-delà, un axe de quantièmes se lit comme une règle graduée.        │
   // └──────────────────────────────────────────────────────────────────────┘
   const largeurEtiquette =
-    Math.max(...points.map((p) => p.label.length), 1) * 6.6 + 6;
+    Math.max(0, ...points.map((p) => largeurEstimee(p.label, "xs", facteur))) + 6;
   const tiennent = utileL > 0 ? Math.floor(utileL / largeurEtiquette) : 2;
   const visibles = indicesEtiquettes(
     points.length,
@@ -200,7 +207,10 @@ export function AreaChart({
       {/* La lecture en tête REMPLACE l'infobulle du web : sur un téléphone il
           n'y a pas de survol, et une valeur qu'on ne peut lire qu'en gardant
           le doigt posé n'est pas lisible du tout. */}
-      <View className="mb-2 h-5 flex-row items-baseline justify-between">
+      {/* `min-h` et non `h` : la hauteur suit l'interligne de l'échelle. Une
+          boîte de 17,5 points en dur rognait le bas du montant sur le
+          terminal, et « 300 592,6 $ » s'y lisait « 300 592.6 $ ». */}
+      <View className="mb-2 min-h-5 flex-row items-baseline justify-between">
         <Text variant="caption" numberOfLines={1}>
           {point ? point.label : (resume?.label ?? "Maximum")}
         </Text>
@@ -308,7 +318,9 @@ export function AreaChart({
           │ s'écrire ; les bords s'alignent sur le bord pour ne pas sortir   │
           │ de la carte.                                                     │
           └──────────────────────────────────────────────────────────────────┘ */}
-      <View className="mt-1.5 h-4">
+      {/* Les étiquettes sont posées en absolu : elles ne donnent pas de hauteur
+          à leur rangée, qui prend donc celle d'une ligne de légende. */}
+      <View className="mt-1.5" style={{ height: corpsDe("xs", facteur).lineHeight }}>
         {points.map((p, i) => {
           if (!visibles.has(i) || largeur <= 0) return null;
           const premier = i === 0;
@@ -316,13 +328,16 @@ export function AreaChart({
           return (
             <View
               key={`${p.label}-${i}`}
-              className="absolute w-14"
+              className="absolute"
+              // La boîte a la largeur estimée de l'étiquette, pas 56 points
+              // fixes : « sept. » en légende de 15 n'y tenait plus.
               style={{
+                width: Math.max(56, largeurEtiquette),
                 left: premier
                   ? 0
                   : dernier
                     ? undefined
-                    : Math.round(xs[i]) - 28,
+                    : Math.round(xs[i] - Math.max(56, largeurEtiquette) / 2),
                 right: dernier ? 0 : undefined,
               }}
             >

@@ -31,7 +31,7 @@
  * visible et laisse la confirmation au seul endroit qui la déclenche.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Modal, View } from "react-native";
+import { Modal, ScrollView, View } from "react-native";
 
 import {
   MIN_QUANTITY,
@@ -61,6 +61,8 @@ import {
   useDisposition,
   useMargesSysteme,
   VignetteArticle,
+  useCibles,
+  debordCompact,
 } from "@/ui";
 import { libelleAilleurs } from "./ailleurs";
 import type { ArticlePos } from "./catalogue";
@@ -73,7 +75,17 @@ type Canal = "package" | "retail";
 /** Raccourcis : couvrent l'écrasante majorité des ventes au comptoir. */
 const RACCOURCIS = [1, 2, 3, 5, 10];
 
-
+/**
+ * Sous cette hauteur de fenêtre, la feuille se resserre : le terminal NB55 fait
+ * 640 points de haut, et la feuille entière (en-tête, devise, ligne, raccourcis,
+ * pavé, bouton) en demandait près de 700 depuis que les espacements ne sortent
+ * plus à 87,5 %. Le nom de l'article passait alors sous la barre d'état.
+ *
+ * Deux choses cèdent, dans cet ordre : la rangée de raccourcis (le pavé fait la
+ * même chose en un appui de plus) et la hauteur des touches, ramenée de la
+ * cible du comptoir à la cible minimale. Le reste défile, mais ne se coupe plus.
+ */
+const HAUTEUR_COURTE = 720;
 
 export interface SelecteurQuantiteProps {
   article: ArticlePos | null;
@@ -155,6 +167,7 @@ export function SelecteurQuantite({
   onRetirer,
   remise,
 }: SelecteurQuantiteProps) {
+  const c = useCibles();
   const conditionnement = article ? getPackaging(article) : null;
   const [canal, setCanal] = useState<Canal>("retail");
   const [contenants, setContenants] = useState("");
@@ -267,7 +280,9 @@ export function SelecteurQuantite({
   // Sur une tablette, le sélecteur se pose au CENTRE, comme toute feuille
   // (`ui/sheet.tsx`) : monté du bas sur 1 920 points, son pavé numérique
   // aurait des touches de six cents points de large.
-  const dialogue = formeDeModale(useDisposition().classe) === "dialogue";
+  const disposition = useDisposition();
+  const dialogue = formeDeModale(disposition.classe) === "dialogue";
+  const court = disposition.fenetre.hauteur < HAUTEUR_COURTE;
 
   if (!article) return null;
 
@@ -349,7 +364,11 @@ export function SelecteurQuantite({
         }
         // Au centre, la carte peut toucher les deux bords : la zone sûre se
         // prend en haut ET en bas, par la main unique.
-        style={dialogue ? { paddingTop: marges.haut + 16, paddingBottom: marges.bas + 16 } : undefined}
+        style={
+          dialogue
+            ? { paddingTop: marges.haut + 16, paddingBottom: marges.bas + 16 }
+            : { paddingTop: marges.haut + 8 }
+        }
         onPress={onFermer}
         haptic="none"
         accessibilityLabel="Fermer"
@@ -369,7 +388,7 @@ export function SelecteurQuantite({
           style={
             dialogue
               ? { maxWidth: 440, paddingBottom: 24, flexShrink: 1 }
-              : { paddingBottom: Math.max(marges.bas, 24) }
+              : { paddingBottom: Math.max(marges.bas, 24), flexShrink: 1 }
           }
         >
           {dialogue ? (
@@ -396,190 +415,222 @@ export function SelecteurQuantite({
             </View>
           </View>
 
-          {conditionnement ? (
-            <View className="mt-4 flex-row gap-3 px-5">
-              <Onglet
-                actif={canal === "package"}
-                titre={pluralizeUnit(motContenant, saisie.packages || 2)}
-                valeur={contenants}
-                onPress={() => choisirCanal("package")}
-              />
-              {!conditionnement.packageOnly ? (
+          {/* ⚠ LE CORPS DÉFILE, L'EN-TÊTE ET LE PIED RESTENT. Une alerte de stock,
+              un refus et l'avis d'un scan s'ajoutent au contenu : sans défilement,
+              la feuille poussait le nom de l'article hors de l'écran. `flexShrink`
+              est porteur, comme dans `ui/sheet.tsx` : par défaut React Native ne
+              comprime rien. */}
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {conditionnement ? (
+              <View className="mt-4 flex-row gap-3 px-5">
                 <Onglet
-                  actif={canal === "retail"}
-                  titre={pluralizeUnit(motDetail, saisie.loose || 2)}
-                  valeur={detail}
-                  onPress={() => choisirCanal("retail")}
+                  actif={canal === "package"}
+                  titre={pluralizeUnit(motContenant, saisie.packages || 2)}
+                  valeur={contenants}
+                  onPress={() => choisirCanal("package")}
                 />
-              ) : null}
-            </View>
-          ) : null}
+                {!conditionnement.packageOnly ? (
+                  <Onglet
+                    actif={canal === "retail"}
+                    titre={pluralizeUnit(motDetail, saisie.loose || 2)}
+                    valeur={detail}
+                    onPress={() => choisirCanal("retail")}
+                  />
+                ) : null}
+              </View>
+            ) : null}
 
-          {/* ┌────────────────────────────────────────────────────────────┐
-              │ LA DEVISE D'ANNONCE DE CETTE LIGNE.                        │
-              │                                                            │
-              │ Un marchand dont le catalogue est tenu en dollars annonce  │
-              │ certains articles en francs. Le prix converti s'affiche    │
-              │ sous la rangée : c'est le chiffre qu'il dira au client, et │
-              │ celui qui sortira sur le ticket.                           │
-              │                                                            │
-              │ La rangée ne paraît QUE s'il y a un choix à faire. Un      │
-              │ sélecteur à une seule entrée n'est pas un choix.           │
-              └────────────────────────────────────────────────────────────┘ */}
-          {devises.length > 1 ? (
-            <View className="mt-4 flex-row flex-wrap items-center gap-2 px-5">
-              <Text variant="bodySmall" className="text-muted-foreground">
-                Annoncer en
-              </Text>
-              {devises.map((code) => {
-                const actif = (devise ?? deviseFacture) === code;
-                return (
-                  <Pressable
-                    key={code}
-                    onPress={() => setDevise(code === deviseFacture ? undefined : code)}
-                    className={`rounded-full border px-3 py-1.5 ${
-                      actif ? "border-primary bg-primary/10" : "border-border"
-                    }`}
-                    accessibilityLabel={`Annoncer ce prix en ${code}`}
-                    accessibilityState={{ selected: actif }}
-                  >
-                    <Text
-                      variant="bodySmall"
-                      className={actif ? "text-primary" : "text-muted-foreground"}
+            {/* ┌────────────────────────────────────────────────────────────┐
+                │ LA DEVISE D'ANNONCE DE CETTE LIGNE.                        │
+                │                                                            │
+                │ Un marchand dont le catalogue est tenu en dollars annonce  │
+                │ certains articles en francs. Le prix converti s'affiche    │
+                │ sous la rangée : c'est le chiffre qu'il dira au client, et │
+                │ celui qui sortira sur le ticket.                           │
+                │                                                            │
+                │ La rangée ne paraît QUE s'il y a un choix à faire. Un      │
+                │ sélecteur à une seule entrée n'est pas un choix.           │
+                └────────────────────────────────────────────────────────────┘ */}
+            {devises.length > 1 ? (
+              <View className="mt-4 flex-row flex-wrap items-center gap-2 px-5">
+                <Text variant="bodySmall" className="text-muted-foreground">
+                  Annoncer en
+                </Text>
+                {devises.map((code) => {
+                  const actif = (devise ?? deviseFacture) === code;
+                  return (
+                    <Pressable
+                      key={code}
+                      onPress={() => setDevise(code === deviseFacture ? undefined : code)}
+                      hitSlop={debordCompact(c)}
+                      style={{ height: c.compacte }}
+                      className={`justify-center rounded-full border px-3 ${
+                        actif ? "border-primary bg-primary/10" : "border-border"
+                      }`}
+                      accessibilityLabel={`Annoncer ce prix en ${code}`}
+                      accessibilityState={{ selected: actif }}
                     >
-                      {code}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
+                      <Text
+                        variant="bodySmall"
+                        className={actif ? "text-primary" : "text-muted-foreground"}
+                      >
+                        {code}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
 
-          <View className="mx-5 mt-4 rounded-xl bg-muted px-4 py-3">
-            <Text variant="bodySmall" className="text-muted-foreground">
-              Cette ligne
-            </Text>
-            <Text variant="h3" className="mt-0.5">
-              {resume(saisie, conditionnement, motContenant, motDetail)}
-            </Text>
-            {conditionnement && totalDetail > 0 ? (
-              <Text variant="bodySmall" className="mt-0.5 text-muted-foreground">
-                soit {formatUnitQuantity(totalDetail, motDetail)} au total
+            {/* Sur une fenêtre courte, le libellé passe à côté de la valeur : une
+                ligne de moins, et c'est ce qui laisse la dernière rangée du pavé
+                à l'écran sans défiler sur le terminal NB55. */}
+            <View
+              className={`mx-5 rounded-xl bg-muted px-4 ${
+                court ? "mt-3 flex-row items-center justify-between gap-3 py-2" : "mt-4 py-3"
+              }`}
+            >
+              <Text variant="bodySmall" className="text-muted-foreground">
+                Cette ligne
+              </Text>
+              <View className={court ? "min-w-0 shrink items-end" : undefined}>
+                <Text variant="h3" className={court ? undefined : "mt-0.5"}>
+                  {resume(saisie, conditionnement, motContenant, motDetail)}
+                </Text>
+                {conditionnement && totalDetail > 0 ? (
+                  <Text variant="bodySmall" className="mt-0.5 text-muted-foreground">
+                    soit {formatUnitQuantity(totalDetail, motDetail)} au total
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <Disponibilite
+              conditionnement={!!conditionnement}
+              scelles={scellesDisponibles}
+              vrac={vracDisponible}
+              motContenant={motContenant}
+              motDetail={motDetail}
+            />
+            {libelleAilleurs(article.ailleurs, motDetail) ? (
+              <Text variant="caption" className="mt-1 px-5 text-muted-foreground">
+                {libelleAilleurs(article.ailleurs, motDetail)}
               </Text>
             ) : null}
-          </View>
 
-          <Disponibilite
-            conditionnement={!!conditionnement}
-            scelles={scellesDisponibles}
-            vrac={vracDisponible}
-            motContenant={motContenant}
-            motDetail={motDetail}
-          />
-          {libelleAilleurs(article.ailleurs, motDetail) ? (
-            <Text variant="caption" className="mt-1 px-5 text-muted-foreground">
-              {libelleAilleurs(article.ailleurs, motDetail)}
-            </Text>
-          ) : null}
-
-          {avisScan ? (
-            <View
-              className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-warning/10 px-4 py-3"
-              accessibilityLiveRegion="polite"
-            >
-              <Icon name="ion:barcode-outline" size={18} color="warning" />
-              <Text variant="bodySmall" className="flex-1 text-warning">
-                {avisScan}
-              </Text>
-            </View>
-          ) : null}
-
-          {refus ? (
-            <View className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-destructive/10 px-4 py-3">
-              <Icon name="AlertCircle" size={18} color="destructive" />
-              <Text variant="bodySmall" className="flex-1 text-destructive">
-                {refus}
-              </Text>
-            </View>
-          ) : null}
-
-          {motifAffiche ? (
-            <View className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-warning/10 px-4 py-3">
-              <Icon name="AlertTriangle" size={18} color="warning" />
-              <View className="flex-1">
-                <Text variant="bodySmall" className="text-warning">
-                  {motifAffiche}
-                </Text>
-                <Text variant="caption" className="mt-0.5 text-muted-foreground">
-                  {"Rien n'est proposé : tapez une quantité pour l'ajouter quand même, "}
-                  {"la vente ne pourra pas être encaissée."}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          {alerte ? (
-            <View className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-warning/10 px-4 py-3">
-              <Icon name="AlertTriangle" size={18} color="warning" />
-              <View className="flex-1">
-                <Text variant="bodySmall" className="text-warning">
-                  {alerte}
-                </Text>
-                <Text variant="caption" className="mt-0.5 text-muted-foreground">
-                  {"Vous pouvez l'ajouter pour chiffrer une proforma, mais la "}
-                  {"vente ne pourra pas être encaissée."}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          <View className="mt-4 flex-row gap-2 px-5">
-            {RACCOURCIS.map((n) => (
-              <Pressable
-                key={n}
-                onPress={() => raccourci(n)}
-                className="flex-1 items-center rounded-lg border border-border py-2 active:bg-muted"
-                accessibilityLabel={`Mettre ${n}`}
+            {avisScan ? (
+              <View
+                className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-warning/10 px-4 py-3"
+                accessibilityLiveRegion="polite"
               >
-                <Text variant="body">{n}</Text>
-              </Pressable>
-            ))}
-          </View>
+                <Icon name="ion:barcode-outline" size={18} color="warning" />
+                <Text variant="bodySmall" className="flex-1 text-warning">
+                  {avisScan}
+                </Text>
+              </View>
+            ) : null}
 
-          <Clavier onChiffre={frapper} onEffacer={effacer} onVider={() => poser("")} />
+            {refus ? (
+              <View className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-destructive/10 px-4 py-3">
+                <Icon name="AlertCircle" size={18} color="destructive" />
+                <Text variant="bodySmall" className="flex-1 text-destructive">
+                  {refus}
+                </Text>
+              </View>
+            ) : null}
 
-          {remise && remise.plafond > 0 ? (
-            <View className="mt-2 px-5">
-              <Text variant="caption" className="mb-1 text-muted-foreground">
-                {`Remise sur la ligne (au plus ${remise.plafond} %)`}
-              </Text>
-              <View className="flex-row flex-wrap gap-2">
-                {[0, ...paliersRemise(remise.plafond)].map((p) => (
+            {motifAffiche ? (
+              <View className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-warning/10 px-4 py-3">
+                <Icon name="AlertTriangle" size={18} color="warning" />
+                <View className="flex-1">
+                  <Text variant="bodySmall" className="text-warning">
+                    {motifAffiche}
+                  </Text>
+                  <Text variant="caption" className="mt-0.5 text-muted-foreground">
+                    {"Rien n'est proposé : tapez une quantité pour l'ajouter quand même, "}
+                    {"la vente ne pourra pas être encaissée."}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
+            {alerte ? (
+              <View className="mx-5 mt-3 flex-row items-start gap-2 rounded-xl bg-warning/10 px-4 py-3">
+                <Icon name="AlertTriangle" size={18} color="warning" />
+                <View className="flex-1">
+                  <Text variant="bodySmall" className="text-warning">
+                    {alerte}
+                  </Text>
+                  <Text variant="caption" className="mt-0.5 text-muted-foreground">
+                    {"Vous pouvez l'ajouter pour chiffrer une proforma, mais la "}
+                    {"vente ne pourra pas être encaissée."}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
+            {court ? null : (
+              <View className="mt-4 flex-row gap-2 px-5">
+                {RACCOURCIS.map((n) => (
                   <Pressable
-                    key={p}
-                    onPress={() => setRemiseChoisie(p)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: remiseChoisie === p }}
-                    accessibilityLabel={p === 0 ? "Aucune remise" : `Remise de ${p} pour cent`}
-                    className={`min-h-[44px] min-w-[56px] items-center justify-center rounded-lg border px-3 ${
-                      remiseChoisie === p ? "border-primary bg-primary/10" : "border-border"
-                    }`}
+                    key={n}
+                    onPress={() => raccourci(n)}
+                    style={{ minHeight: c.min }}
+                    className="flex-1 items-center justify-center rounded-lg border border-border active:bg-muted"
+                    accessibilityLabel={`Mettre ${n}`}
                   >
-                    <Text variant="body" className={remiseChoisie === p ? "text-primary" : undefined}>
-                      {p === 0 ? "Aucune" : `-${p} %`}
-                    </Text>
+                    <Text variant="body">{n}</Text>
                   </Pressable>
                 ))}
               </View>
-            </View>
-          ) : null}
+            )}
+
+            <Clavier
+              onChiffre={frapper}
+              onEffacer={effacer}
+              onVider={() => poser("")}
+              court={court}
+            />
+
+            {remise && remise.plafond > 0 ? (
+              <View className="mt-2 px-5">
+                <Text variant="caption" className="mb-1 text-muted-foreground">
+                  {`Remise sur la ligne (au plus ${remise.plafond} %)`}
+                </Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {[0, ...paliersRemise(remise.plafond)].map((p) => (
+                    <Pressable
+                      key={p}
+                      onPress={() => setRemiseChoisie(p)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: remiseChoisie === p }}
+                      accessibilityLabel={p === 0 ? "Aucune remise" : `Remise de ${p} pour cent`}
+                      style={{ minHeight: c.min, minWidth: c.pos }}
+                      className={`items-center justify-center rounded-lg border px-3 ${
+                        remiseChoisie === p ? "border-primary bg-primary/10" : "border-border"
+                      }`}
+                    >
+                      <Text variant="body" className={remiseChoisie === p ? "text-primary" : undefined}>
+                        {p === 0 ? "Aucune" : `-${p} %`}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+          </ScrollView>
 
           <View className="mt-1"><Divider /></View>
 
           <View className="flex-row gap-3 px-5 pt-4">
             {onRetirer ? (
               <View className="flex-1">
-                <Button variant="ghost" onPress={onRetirer} fullWidth>
+                <Button variant="ghost" size="pos" onPress={onRetirer} fullWidth>
                   Retirer
                 </Button>
               </View>
@@ -588,6 +639,7 @@ export function SelecteurQuantite({
               <Button
                 onPress={() => onValider(saisie, devise, remise ? remiseChoisie : undefined)}
                 disabled={rien || !!refus}
+                size="pos"
                 fullWidth
               >
                 {libelleValider}
@@ -612,9 +664,11 @@ function Onglet({
   valeur: string;
   onPress: () => void;
 }) {
+  const { pos } = useCibles();
   return (
     <Pressable
       onPress={onPress}
+      style={{ minHeight: pos }}
       className={`flex-1 rounded-xl border px-3 py-2 ${
         actif ? "border-primary bg-primary/10" : "border-border"
       }`}
@@ -673,15 +727,18 @@ function Clavier({
   onChiffre,
   onEffacer,
   onVider,
+  court,
 }: {
   onChiffre: (c: string) => void;
   onEffacer: () => void;
   onVider: () => void;
+  /** Fenêtre courte : les touches passent à la cible minimale (`HAUTEUR_COURTE`). */
+  court: boolean;
 }) {
   return (
     <View className="mt-3 flex-row flex-wrap px-4">
       {TOUCHES.map((t) => (
-        <Touche key={t} onPress={() => onChiffre(t)} label={t} />
+        <Touche key={t} onPress={() => onChiffre(t)} label={t} court={court} />
       ))}
       {/* ┌──────────────────────────────────────────────────────────────────┐
           │ LA VIRGULE PREND LA PLACE DU « C », ET LE PAVÉ GARDE 3 COLONNES. │
@@ -696,9 +753,10 @@ function Clavier({
           │ et la touche le DIT dans son étiquette d'accessibilité - un geste │
           │ qu'on ne peut pas découvrir est un geste perdu.                   │
           └──────────────────────────────────────────────────────────────────┘ */}
-      <Touche onPress={() => onChiffre(SEPARATEUR)} label={SEPARATEUR} />
-      <Touche onPress={() => onChiffre("0")} label="0" />
+      <Touche onPress={() => onChiffre(SEPARATEUR)} label={SEPARATEUR} court={court} />
+      <Touche onPress={() => onChiffre("0")} label="0" court={court} />
       <Touche
+        court={court}
         onPress={onEffacer}
         onLongPress={onVider}
         icone="ion:backspace-outline"
@@ -715,13 +773,16 @@ function Touche({
   label,
   icone,
   secondaire,
+  court,
 }: {
   onPress: () => void;
   onLongPress?: () => void;
   label: string;
   icone?: "ion:backspace-outline";
   secondaire?: boolean;
+  court: boolean;
 }) {
+  const { pos, min } = useCibles();
   return (
     // Largeur d'un tiers posée explicitement : un `flex-wrap` libre laisserait
     // quatre touches passer sur une ligne dès que la police grossit, et le pavé
@@ -731,7 +792,8 @@ function Touche({
         onPress={onPress}
         onLongPress={onLongPress}
         haptic="selection"
-        className={`h-14 items-center justify-center rounded-xl ${
+        style={{ height: court ? min : pos }}
+        className={`items-center justify-center rounded-xl ${
           secondaire ? "bg-muted" : "bg-secondary"
         } active:opacity-70`}
         accessibilityLabel={label}

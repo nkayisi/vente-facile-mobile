@@ -101,7 +101,7 @@ export default function Unlock() {
 
         <View className="items-center gap-4">
           <View className="h-20 w-20 items-center justify-center rounded-full bg-accent">
-            <Icon name="Lock" size={32} color="accentForeground" />
+            <Icon name="Lock" size={32} color="accentForeground" fixe />
           </View>
           <Text variant="body" className="text-center text-muted-foreground">
             {biometrie

@@ -46,7 +46,7 @@ import {
 import { Icon } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
-import { useDisposition } from "./disposition";
+import { useCibles, useDisposition } from "./disposition";
 import { formeDeModale } from "./disposition-regles";
 import { useInscrireModale } from "./modales-ouvertes";
 import { useMargesSysteme } from "./zone-sure";
@@ -158,6 +158,7 @@ export function Sheet({
   useInscrireModale(ouvert);
   const marges = useMargesSysteme();
   const { fenetre, classe } = useDisposition();
+  const { min: cible } = useCibles();
   const height = fenetre.hauteur;
   // ┌──────────────────────────────────────────────────────────────────────┐
   // │ SUR UNE TABLETTE, LA FEUILLE SE POSE AU CENTRE.                      │
@@ -350,7 +351,8 @@ export function Sheet({
                       onPress={retour}
                       accessibilityRole="button"
                       accessibilityLabel="Revenir au panneau précédent"
-                      className="-ml-2 h-11 w-11 items-center justify-center rounded-lg"
+                      className="-ml-2 items-center justify-center rounded-lg"
+                      style={{ width: cible, height: cible }}
                       pressedClassName="active:opacity-60"
                     >
                       <Icon name="ArrowLeft" size={20} color="foreground" />

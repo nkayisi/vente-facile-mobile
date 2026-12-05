@@ -65,6 +65,7 @@ import {
   Badge, BoutonFiltres, Button, Chip, ChipRow, DataList, Icon, Mesure,
   MultiCurrencyTotal, PageHeader, Pressable, Screen, SearchInput, StatStrip,
   StatStripItem, Text, type IconName, type OptionSelect,
+  useCibles,
 } from "@/ui";
 
 const TABLES = [
@@ -430,11 +431,13 @@ function DataListRow({
   valeur: string;
   badge?: React.ReactNode;
 }) {
+  const { min: cible } = useCibles();
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${principal}, ${valeur}`}
+      style={{ minHeight: cible }}
       className={`flex-row items-center gap-3 px-4 py-3 ${annule ? "opacity-50" : ""}`}
     >
       <View

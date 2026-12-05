@@ -195,6 +195,70 @@ describe("aucune classe utilitaire inerte", () => {
   });
 });
 
+describe("aucune taille de texte écrite à la main", () => {
+  /**
+   * ┌──────────────────────────────────────────────────────────────────────────┐
+   * │ UNE TAILLE ÉCRITE À LA MAIN ÉCHAPPE À L'ÉCHELLE.                        │
+   * │                                                                          │
+   * │ `text-[10px]`, `leading-3`, `fontSize: 11` : aucune ne grandit sur une   │
+   * │ tablette, et chacune peut passer sous 12 points. C'était le cas du       │
+   * │ bandeau de stock des cartes du comptoir (10), de la pastille du bouton   │
+   * │ Filtres (11) et des libellés de la barre d'onglets (11). Pire, `Text`    │
+   * │ ne reconnaît que les classes de l'échelle : une `text-[11px]` passée en  │
+   * │ `className` serait RECOUVERTE par le corps de la variante, en silence.   │
+   * └──────────────────────────────────────────────────────────────────────────┘
+   *
+   * Une taille passe par la variante de `Text`, par une classe de l'échelle
+   * (`text-xs` … `text-4xl`), ou par `corpsDe` pour un texte que `Text` ne
+   * dessine pas (la saisie d'un champ, la barre d'onglets).
+   */
+  const ARBITRAIRE = /\btext-\[\d/;
+  const INTERLIGNE = /\bleading-[\w[\]]/;
+  const LITTERALE = /\bfontSize\s*:\s*\d/;
+
+  it("aucun fichier n'écrit une taille, un interligne ou un corps littéral", () => {
+    const fautifs: string[] = [];
+    let vus = 0;
+    for (const f of fichiers(RACINE)) {
+      // L'échelle elle-même est la seule à écrire des corps : c'est son objet.
+      if (f.includes(".test.") || relative(RACINE, f) === join("ui", "typographie.ts")) continue;
+      vus += 1;
+      const code = sansCommentaires(readFileSync(f, "utf8"));
+      for (const [motif, nom] of [
+        [ARBITRAIRE, "taille arbitraire"],
+        [INTERLIGNE, "interligne écrit à la main"],
+        [LITTERALE, "corps littéral"],
+      ] as const) {
+        if (motif.test(code)) fautifs.push(`${relative(RACINE, f)} : ${nom}`);
+      }
+    }
+    expect(vus).toBeGreaterThan(200);
+    expect(fautifs).toEqual([]);
+  });
+
+  it("le garde-fou VOIT les trois formes, et laisse passer l'échelle", () => {
+    expect(ARBITRAIRE.test('className="text-center text-[10px]"')).toBe(true);
+    expect(INTERLIGNE.test('className="text-xs leading-4"')).toBe(true);
+    expect(LITTERALE.test("style={{ fontSize: 11 }}")).toBe(true);
+    expect(ARBITRAIRE.test('className="text-xs text-[#fff]"')).toBe(false);
+    expect(LITTERALE.test("style={{ fontSize: legende.fontSize }}")).toBe(false);
+    expect(INTERLIGNE.test('className="text-xs font-sans"')).toBe(false);
+  });
+
+  it("seuls `Text` et l'écran d'erreur dessinent un texte de React Native", () => {
+    // Tout autre texte passerait à côté de l'échelle. L'écran d'erreur est
+    // monté hors des fournisseurs : il lit le plancher à la source.
+    const permis = [join("ui", "text.tsx"), join("ui", "ecran-erreur.tsx")];
+    const IMPORT_TEXT = /import\s*\{[^}]*\bText\b[^}]*\}\s*from\s*"react-native"/;
+    const lecteurs = fichiers(RACINE)
+      .filter((f) => !f.includes(".test."))
+      .filter((f) => IMPORT_TEXT.test(sansCommentaires(readFileSync(f, "utf8"))))
+      .map((f) => relative(RACINE, f))
+      .sort();
+    expect(lecteurs).toEqual([...permis].sort());
+  });
+});
+
 describe("aucun formatage par `Intl`", () => {
   /**
    * ┌──────────────────────────────────────────────────────────────────────────┐
@@ -1200,13 +1264,18 @@ describe("l'écran d'erreur ne dépend d'aucun fournisseur", () => {
     expect(code).not.toMatch(/from "\.\/index"/);
   });
 
-  it("il ne lit que les palettes, à la source", () => {
-    // La seule dépendance tolérée, et elle est PURE : `tokens.ts` n'a aucun
-    // import. C'est aussi la seule exception du dépôt à « pas de couleur en
-    // dur », puisqu'il n'y a pas de thème pour les servir.
+  it("il ne lit que les palettes et l'échelle de texte, à la source", () => {
+    // Les deux seules dépendances tolérées, et elles sont PURES : ni `tokens.ts`
+    // ni `typographie.ts` n'importent quoi que ce soit. C'est aussi la seule
+    // exception du dépôt à « pas de couleur en dur », puisqu'il n'y a pas de
+    // thème pour les servir.
     expect(code).toMatch(/import \{ PALETTES \} from "\.\/tokens"/);
     const imports = [...code.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
-    expect(imports.sort()).toEqual(["./tokens", "react-native"]);
+    expect(imports.sort()).toEqual(["./tokens", "./typographie", "react-native"]);
+    for (const pur of ["tokens.ts", "typographie.ts"]) {
+      const source = sansCommentaires(readFileSync(join(RACINE, "ui", pur), "utf8"));
+      expect(source).not.toMatch(/^\s*import\b/m);
+    }
   });
 
   it("il est posé aux DEUX endroits", () => {
@@ -3738,5 +3807,126 @@ describe("le lecteur de codes du comptoir", () => {
       (e) => !/\buseScanComptoir\s*\(/.test(sansCommentaires(readFileSync(join(RACINE, e), "utf8")))
     );
     expect(fautifs).toEqual([]);
+  });
+});
+
+describe("les cibles tactiles passent par leur propriétaire", () => {
+  /**
+   * ┌──────────────────────────────────────────────────────────────────────────┐
+   * │ ON VISAIT UNE ENTRÉE ET ON DÉCLENCHAIT SA VOISINE.                       │
+   * │                                                                          │
+   * │ Deux causes que ce bloc ferme pour de bon. Un `hitSlop` posé dans un     │
+   * │ écran fait chevaucher deux zones, et Android donne la bande commune à    │
+   * │ celle du DESSOUS. Une hauteur écrite en classe (`h-11`, `min-h-[44px]`)  │
+   * │ ne grandit pas sur le terminal, où un point vaut 0,12 mm : une entrée de │
+   * │ 44 points y fait cinq millimètres. Une cible se lit dans `useCibles()`, │
+   * │ et seul un contrôle COMPACT de `src/ui/` déborde, verticalement.         │
+   * └──────────────────────────────────────────────────────────────────────────┘
+   */
+
+  /**
+   * Une hauteur ou une largeur sous 12 (48 points) écrite en classe, ou en
+   * pixels. ⚠ `min-w-0` n'est pas une taille mais l'autorisation de rétrécir
+   * dans une rangée, et `w-1/3` une proportion : les deux passent.
+   */
+  const TAILLE_A_LA_MAIN = /(?<=^|[\s"'`{])(?:min-)?[hw]-(?:(\d{1,2})\b(?!\/)|\[\d+(?:\.\d+)?(?:px)?\])/g;
+
+  function tailleFautive(classes: string): string | null {
+    for (const m of classes.matchAll(TAILLE_A_LA_MAIN)) {
+      if (m[1] === undefined) return m[0];
+      const n = Number(m[1]);
+      if (n > 0 && n < 12) return m[0];
+    }
+    return null;
+  }
+
+  interface Appui {
+    fichier: string;
+    ligne: number;
+    classes: string;
+    hitSlop: string | null;
+  }
+
+  /** Chaque `<Pressable>` d'un fichier, avec sa classe et son débord écrits. */
+  function appuis(chemin: string): Appui[] {
+    const code = readFileSync(chemin, "utf8");
+    const source = ts.createSourceFile(chemin, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const sortie: Appui[] = [];
+    const visiter = (n: ts.Node) => {
+      if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && n.tagName.getText(source) === "Pressable") {
+        let classes = "";
+        let hitSlop: string | null = null;
+        for (const a of n.attributes.properties) {
+          if (!ts.isJsxAttribute(a) || !a.initializer) continue;
+          const nom = a.name.getText(source);
+          if (nom === "className") classes = a.initializer.getText(source);
+          if (nom === "hitSlop") hitSlop = a.initializer.getText(source);
+        }
+        const ligne = source.getLineAndCharacterOfPosition(n.getStart(source)).line + 1;
+        sortie.push({ fichier: relative(RACINE, chemin), ligne, classes, hitSlop });
+      }
+      ts.forEachChild(n, visiter);
+    };
+    visiter(source);
+    return sortie;
+  }
+
+  const horsDeUi = () =>
+    fichiers(RACINE).filter((f) => f.endsWith(".tsx") && !relative(RACINE, f).startsWith(`ui${"/"}`));
+
+  it("le balayage voit bien les appuis des écrans", () => {
+    const tous = horsDeUi().flatMap(appuis);
+    // Un balayage qui ne trouve rien passe au vert et ne prouve rien.
+    expect(tous.length).toBeGreaterThan(40);
+  });
+
+  it("aucun appui hors de `src/ui/` n'écrit sa taille en classe", () => {
+    const fautifs = horsDeUi()
+      .flatMap(appuis)
+      .map((a) => ({ a, t: tailleFautive(a.classes) }))
+      .filter(({ t }) => t !== null)
+      .map(({ a, t }) => `${a.fichier}:${a.ligne} ${t}`);
+    expect(fautifs).toEqual([]);
+  });
+
+  it("aucun appui hors de `src/ui/` ne déborde, sauf un contrôle compact calculé", () => {
+    const fautifs = horsDeUi()
+      .flatMap(appuis)
+      .filter((a) => a.hitSlop !== null && !/^\{\s*debordCompact\(/.test(a.hitSlop))
+      .map((a) => `${a.fichier}:${a.ligne} hitSlop=${a.hitSlop}`);
+    expect(fautifs).toEqual([]);
+  });
+
+  it("le garde-fou VOIT une taille à la main, et laisse passer le légitime", () => {
+    expect(tailleFautive('"h-11 w-11 items-center"')).toBe("h-11");
+    expect(tailleFautive('"min-h-[44px] px-3"')).toBe("min-h-[44px]");
+    expect(tailleFautive('`flex-row ${a ? "h-9" : ""}`')).toBe("h-9");
+    expect(tailleFautive('"h-12 w-full"')).toBeNull();
+    expect(tailleFautive('"min-w-0 flex-1 px-4"')).toBeNull();
+    expect(tailleFautive('"w-1/3 p-1"')).toBeNull();
+    expect(tailleFautive('"shadow-md rounded-lg"')).toBeNull();
+  });
+
+  it("`HIT` n'est lu que par les primitives : un écran lit `useCibles()`", () => {
+    const LIT_HIT = /\bHIT\b/;
+    const lecteurs = fichiers(RACINE)
+      .filter((f) => LIT_HIT.test(sansCommentaires(readFileSync(f, "utf8"))))
+      .map((f) => relative(RACINE, f))
+      .sort();
+    expect(lecteurs).toEqual([join("ui", "index.ts"), join("ui", "pressable.tsx"), join("ui", "tokens.ts")].sort());
+  });
+
+  it("la police du système ne se coupe que sur les libellés AJUSTÉS à une largeur fixe", () => {
+    // Ailleurs, couper le réglage d'accessibilité laisserait un marchand
+    // malvoyant sans recours. Le rail et les onglets l'intègrent eux-mêmes
+    // dans le corps qu'ils calculent (`facteur × useEchelleSysteme()`).
+    const COUPE = /\b(?:tabBar)?[aA]llowFontScaling\s*[:=]\s*\{?\s*false/;
+    const coupeurs = fichiers(RACINE)
+      .filter((f) => COUPE.test(sansCommentaires(readFileSync(f, "utf8"))))
+      .map((f) => relative(RACINE, f))
+      .sort();
+    expect(coupeurs).toEqual(
+      [join("app", "(app)", "(tabs)", "_layout.tsx"), join("navigation", "barre-laterale.tsx")].sort()
+    );
   });
 });

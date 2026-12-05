@@ -61,6 +61,7 @@ import {
   Flux,
   Banner, Button, Card, Divider, Icon, ListeChoix, ListItem, Pressable,
   Screen, Section, Sheet, Spinner, Text,
+  useCibles,
 } from "@/ui";
 
 /** Les transports qui parlent ESC/POS, donc qui ont le mode « Texte simple ». */
@@ -164,6 +165,7 @@ function motifDEchec(e: unknown, transport: TransportId): string {
 }
 
 export default function Imprimante() {
+  const { min: cible } = useCibles();
   const [reglage, setReglage] = useState<ReglageImprimante | null>(null);
   const [recherche, setRecherche] = useState<RechercheImprimantes | null>(null);
   const [enRecherche, setEnRecherche] = useState(false);
@@ -579,7 +581,8 @@ export default function Imprimante() {
       <View className="flex-row items-center gap-2 pt-2">
         <Pressable
           onPress={() => router.back()}
-          className="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
+          className="items-center justify-center rounded-full active:bg-muted"
+          style={{ width: cible, height: cible }}
           accessibilityLabel="Retour"
         >
           <Icon name="ArrowLeft" size={24} />

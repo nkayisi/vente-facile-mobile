@@ -87,6 +87,7 @@ import {
   StatStripItem,
   Text,
   useToast,
+  useCibles,
 } from "@/ui";
 
 /** Au-delà, la liste renvoie à l'historique plutôt que de s'allonger. */
@@ -511,6 +512,7 @@ function CarteVentes({
   money: ReturnType<typeof useMonnaie>;
   montreVendeur: boolean;
 }) {
+  const { min: cible } = useCibles();
   const lignes = j.ventes.lignes;
   return (
     <Card className="overflow-hidden p-0">
@@ -540,6 +542,7 @@ function CarteVentes({
                   onPress={() => router.push(`/vente/${v.id}`)}
                   accessibilityRole="button"
                   accessibilityLabel={`Vente ${v.reference}`}
+                  style={{ minHeight: cible }}
                   className="flex-row items-center gap-3 px-4 py-3"
                 >
                   <View className="min-w-0 flex-1">
@@ -593,7 +596,8 @@ function CarteVentes({
             <Pressable
               onPress={() => router.push({ pathname: "/vente/historique", params: { periode: "jour" } })}
               accessibilityRole="link"
-              className="border-t border-border px-4 py-3"
+              style={{ minHeight: cible }}
+              className="justify-center border-t border-border px-4 py-3"
             >
               <Text variant="bodySmall" className="text-primary">
                 Voir les {formatNumberFr(lignes.length - VISIBLES, 0)}{" "}

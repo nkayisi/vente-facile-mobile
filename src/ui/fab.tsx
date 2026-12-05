@@ -36,7 +36,7 @@ import { View } from "react-native";
 import { Icon, type IconName } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
-import { HIT } from "./tokens";
+import { useCibles } from "./disposition";
 
 /**
  * Action SECONDAIRE, posée sur la même ligne que l'action primaire.
@@ -94,6 +94,7 @@ export function Fab({
 }) {
   const desactive = Boolean(raison);
   const secondaireDesactive = Boolean(secondaire?.raison);
+  const c = useCibles();
   return (
     <View className="absolute inset-x-0 items-end px-4" style={{ bottom: ecart }}>
       {/* Les raisons s'empilent, chacune au-dessus de la rangée. Elles ne se
@@ -113,7 +114,7 @@ export function Fab({
             className={`items-center justify-center rounded-full border border-border bg-card shadow-lg${
               secondaireDesactive ? " opacity-50" : ""
             }`}
-            style={{ width: HIT.min, height: HIT.min }}
+            style={{ width: c.min, height: c.min }}
           >
             <Icon name={secondaire.icon} size={20} />
           </Pressable>
@@ -128,7 +129,7 @@ export function Fab({
           className={`flex-row items-center gap-2 rounded-full bg-primary px-5 shadow-lg${
             desactive ? " opacity-50" : ""
           }`}
-          style={{ height: HIT.pos }}
+          style={{ height: c.pos }}
         >
           <Icon name={icon} size={20} color="primaryForeground" />
           <Text className="font-sans-semibold text-primary-foreground">{label}</Text>

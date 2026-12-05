@@ -19,9 +19,16 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  *
  * Règle de cohérence, à ne jamais défaire : on RÉARRANGE, on ne réécrit pas.
- * Les mêmes composants, les mêmes libellés, les mêmes tailles de texte et les
+ * Les mêmes composants, les mêmes libellés, la même ÉCHELLE de texte et les
  * mêmes cibles tactiles servent toutes les tailles ; un grand écran ajoute des
  * colonnes et des volets, il ne retire rien.
+ *
+ * ⚠ LA MÊME ÉCHELLE, PAS LES MÊMES POINTS. Le texte grandit par paliers avec
+ * le plus petit côté de l'ÉCRAN (`ui/typographie.ts`) : 16 points de corps sur
+ * un téléphone, 20 sur le terminal de caisse. Ce n'est pas une décision de
+ * disposition (elle ne lit ni la fenêtre ni le volet), c'est la distance de
+ * lecture : on lit un terminal posé sur un comptoir de plus loin qu'un
+ * téléphone tenu en main.
  */
 
 /** Trois classes de fenêtre, calées sur le back-office. */
@@ -211,10 +218,27 @@ export function depliageDuRail(
   return classe === "large" && !estAuComptoir(chemin) ? "barre" : "tiroir";
 }
 
-export function largeurDeNavigation(navigation: Navigation, largeurFenetre: number): number {
+export function largeurDeNavigation(
+  navigation: Navigation,
+  largeurFenetre: number,
+  facteurTexte = 1
+): number {
   if (navigation === "laterale") return largeurDeLaLaterale(largeurFenetre);
-  if (navigation === "rail") return LARGEUR_RAIL;
+  if (navigation === "rail") return largeurDuRail(facteurTexte);
   return 0;
+}
+
+/**
+ * Le rail grandit avec l'échelle de texte (`ui/typographie.ts`) : 80 points
+ * sur une tablette au plancher, 100 sur le terminal de caisse.
+ *
+ * ⚠ FIGÉ À 80, ses libellés ne tenaient plus dès que le texte grandissait :
+ * « Abonnement » et « Paramètres » sortaient tronqués sur le terminal, ou
+ * réduits à 11 points à côté de « Stock » à 15. Le rail porte du texte, il
+ * suit le texte.
+ */
+export function largeurDuRail(facteurTexte = 1): number {
+  return Math.round(LARGEUR_RAIL * Math.max(1, facteurTexte));
 }
 
 /**

@@ -13,21 +13,17 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 import { mesureSize, statValueSize } from "./stat-value";
+import { ECHELLE_PLANCHER, tailleDeClasse } from "./typographie";
 
-/** Les tailles Tailwind employées par les deux échelles, en points. */
-const POINTS: Record<string, number> = {
-  "text-2xl": 24,
-  "text-xl": 20,
-  "text-lg": 18,
-  "text-base": 16,
-  "text-sm": 14,
-  "text-xs": 12,
-};
-
+/**
+ * Le corps d'une classe, lu dans l'ÉCHELLE et non recopié. Une table tenue à
+ * la main ici affirmait `text-base` = 16 pendant que l'écran rendait 14 : c'est
+ * exactement la divergence que `typographie.ts` referme.
+ */
 const pt = (classe: string): number => {
-  const p = POINTS[classe];
-  if (p === undefined) throw new Error(`Taille inconnue : ${classe}`);
-  return p;
+  const t = tailleDeClasse(classe);
+  if (t === null) throw new Error(`Taille inconnue : ${classe}`);
+  return ECHELLE_PLANCHER[t].fontSize;
 };
 
 /** Des montants réels du terrain, du plus court au plus long. */

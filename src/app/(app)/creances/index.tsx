@@ -103,10 +103,11 @@ import { useSession } from "@/session/provider";
 import {
   AppBar, Badge, Banner, BarreEmpilee, Card, Chip, ChipRow, DataList, DataSection,
   BoutonFiltres,
-  HIT, Icon, IconButton, Mesure, Pressable, Screen, SearchInput, Segmented,
+  Icon, IconButton, Mesure, Pressable, Screen, SearchInput, Segmented,
   RepereSelection,
   StatStrip, StatStripItem, Text, useToast,
   useListeFiche,
+  useCibles,
 } from "@/ui";
 import { FicheClient } from "@/features/clients/fiche-client";
 
@@ -702,6 +703,7 @@ function LigneDebiteur({
   /** Le client dont la fiche est ouverte à côté, sur un grand écran. */
   selectionne?: boolean;
 }) {
+  const { min: cible } = useCibles();
   const retard = d.plusAncienneJours;
   const ton = tonDuRetard(retard);
 
@@ -717,7 +719,7 @@ function LigneDebiteur({
         accessibilityRole="button"
         accessibilityLabel={d.nom}
         className="min-w-0 flex-1 flex-row items-center gap-3 py-3 pl-4"
-        style={{ minHeight: HIT.min }}
+        style={{ minHeight: cible }}
       >
         <View className="min-w-0 flex-1">
           <View className="flex-row items-center gap-2">

@@ -17,9 +17,10 @@ import { act, create } from "react-test-renderer";
 
 import type { Navigation } from "@/ui/disposition-regles";
 
-const mockDisposition: { navigation: Navigation; largeur: number } = {
+const mockDisposition: { navigation: Navigation; largeur: number; facteurTexte: number } = {
   navigation: "barre",
   largeur: 400,
+  facteurTexte: 1,
 };
 const mockMarges = { haut: 0, bas: 0, gauche: 0, droite: 0 };
 
@@ -43,6 +44,7 @@ jest.mock("@/ui", () => {
     }),
     useMargesSysteme: () => mockMarges,
     useRepliNavigation: () => ({ replie: false, basculer: () => {} }),
+    useFacteurTexte: () => mockDisposition.facteurTexte,
   };
 });
 jest.mock("./menu-lateral", () => ({ MenuLateral: () => null }));
@@ -82,6 +84,7 @@ beforeEach(() => {
   montages = 0;
   mockDisposition.navigation = "barre";
   mockDisposition.largeur = 400;
+  mockDisposition.facteurTexte = 1;
   Object.assign(mockMarges, { haut: 0, bas: 0, gauche: 0, droite: 0 });
 });
 
@@ -121,6 +124,15 @@ describe("la coquille adaptative", () => {
     mockDisposition.navigation = "rail";
     mockDisposition.largeur = 800;
     expect(rendre().root.findByType(Volet).props.largeur).toBe(800 - 80);
+  });
+
+  it("le rail grandit avec l'échelle de texte, et la page le sait", () => {
+    // Le terminal de caisse : légende de 15 points, rail de 100. Figé à 80,
+    // « Abonnement » et « Paramètres » y sortaient tronqués.
+    mockDisposition.navigation = "rail";
+    mockDisposition.largeur = 1920;
+    mockDisposition.facteurTexte = 1.25;
+    expect(rendre().root.findByType(Volet).props.largeur).toBe(1920 - 100);
   });
 
   /**

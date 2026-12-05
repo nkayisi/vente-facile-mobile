@@ -12,12 +12,13 @@ import { useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 
-import { Button, FormField, Input, Pressable, Screen, Stepper, Text } from "@/ui";
+import { Button, FormField, Input, Pressable, Screen, Stepper, Text, useCibles } from "@/ui";
 import { useInscription } from "./_layout";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Compte() {
+  const { min: cible } = useCibles();
   const { saisie, poser } = useInscription();
   const [erreurs, setErreurs] = useState<Record<string, string>>({});
   const [voirMdp, setVoirMdp] = useState(false);
@@ -117,7 +118,10 @@ export default function Compte() {
                 onPress={() => setVoirMdp((v) => !v)}
                 accessibilityRole="button"
                 accessibilityLabel={voirMdp ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-                hitSlop={8}
+                // Une cible entière collée au bord du champ, pas un mot de
+                // 12 points agrandi par un débord invisible.
+                className="-mr-3 justify-center px-3"
+                style={{ height: cible }}
               >
                 <Text variant="caption" className="text-accent-foreground">
                   {voirMdp ? "Masquer" : "Afficher"}
@@ -147,7 +151,8 @@ export default function Compte() {
           onPress={() => router.replace("/(auth)/login")}
           accessibilityRole="link"
           accessibilityLabel="J'ai déjà un compte, se connecter"
-          className="items-center py-2"
+          className="items-center justify-center"
+          style={{ minHeight: cible }}
         >
           <Text variant="bodySmall">
             Vous avez déjà un compte ?{" "}

@@ -39,8 +39,8 @@ import { BasculeTheme } from "./bascule-theme";
 import { styleDeCible, useLibellesDeBarre } from "./cible-de-barre";
 import { Icon } from "./icon";
 import { Pressable } from "./pressable";
+import { useCibles } from "./disposition";
 import { Text } from "./text";
-import { HIT } from "./tokens";
 import { useMargesSysteme } from "./zone-sure";
 
 export function TopBar({
@@ -58,12 +58,10 @@ export function TopBar({
    * déplace pas une cible qu'un pouce trouve sans la regarder. Ce qui arrive
    * se range donc AVANT elles, jamais entre elles.
    *
-   * ⚠ Ce qui est injecté ici DOIT porter `hitSlop={0}`. `Pressable` étend sa
-   * cible de 8 points par défaut : trois boîtes de 44 points qui se touchent
-   * verraient leurs zones se recouvrir sur 16 points, et un doigt tombé dans
-   * la couture ferait le geste du voisin - changer de thème au lieu d'ouvrir
-   * la synchronisation. Les deux cibles voisines le posent déjà, voir
-   * `ui/bascule-theme.tsx`.
+   * ⚠ Ce qui est injecté ici NE DOIT PORTER AUCUN `hitSlop`. Les cibles de la
+   * barre se touchent : un débord ferait se recouvrir deux zones, et un doigt
+   * tombé dans la couture ferait le geste du voisin - changer de thème au
+   * lieu d'ouvrir la synchronisation. `Pressable` n'en pose plus par défaut.
    */
   right?: React.ReactNode;
   /**
@@ -76,6 +74,7 @@ export function TopBar({
 }) {
   const marges = useMargesSysteme();
   const avecLibelle = useLibellesDeBarre();
+  const { min: cible } = useCibles();
   return (
     <View
       className="flex-row items-center justify-between border-b border-border bg-card px-2"
@@ -88,7 +87,7 @@ export function TopBar({
           accessibilityRole="button"
           accessibilityLabel="Ouvrir le menu"
           className="items-center justify-center rounded-lg"
-          style={{ width: HIT.min, height: HIT.min }}
+          style={{ width: cible, height: cible }}
         >
           <Icon name="Menu" size={24} />
         </Pressable>
@@ -96,7 +95,7 @@ export function TopBar({
         // `justify-between` sur un seul enfant le collerait à GAUCHE : la
         // place du hamburger reste réservée, vide, et les cibles de droite
         // gardent leur position.
-        <View style={{ height: HIT.min }} />
+        <View style={{ height: cible }} />
       )}
 
       <View className="flex-row items-center">
@@ -112,13 +111,8 @@ export function TopBar({
           onPress={onAvatar}
           accessibilityRole="button"
           accessibilityLabel="Mon compte"
-          // Les deux cibles font DÉJÀ 44 points et se touchent : le `hitSlop`
-          // de 8 points que `Pressable` pose par défaut les ferait se
-          // recouvrir, et un doigt tombé dans la couture changerait le thème
-          // au lieu d'ouvrir le compte. Voir `ui/bascule-theme.tsx`.
-          hitSlop={0}
           className="flex-row items-center justify-center gap-2"
-          style={styleDeCible(avecLibelle)}
+          style={styleDeCible(avecLibelle, cible)}
         >
           <Avatar nom={nomUtilisateur} taille={32} />
           {avecLibelle && nomUtilisateur ? (

@@ -120,9 +120,30 @@ export {
   DispositionProvider,
   Volet,
   useDisposition,
+  useCibles,
+  useEchelleSysteme,
+  useFacteurTexte,
   useRepliNavigation,
   type Disposition,
 } from "./disposition";
+export {
+  CIBLE_PLANCHER,
+  TOLERANCE_APPUI,
+  cibles,
+  debordCompact,
+  type Cibles,
+} from "./cibles";
+export {
+  ECHELLE_PLANCHER,
+  ECHELLE_SYSTEME_MAX,
+  PALIERS_TEXTE,
+  TAILLE_MINIMALE,
+  corpsDe,
+  corpsQuiTient,
+  facteurTexte,
+  type CorpsTexte,
+  type TailleTexte,
+} from "./typographie";
 export { AligneSurLaPage, Grille, Colonnes, Flux, RangeeChamps } from "./grille";
 export {
   useListeFiche,
@@ -139,6 +160,7 @@ export {
   LARGEUR_RAIL,
   afficheLibelles,
   colonnesPour,
+  largeurDuRail,
   largeurMaxDe,
   margePage,
   formeDeModale,

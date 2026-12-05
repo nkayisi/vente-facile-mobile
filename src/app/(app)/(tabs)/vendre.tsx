@@ -52,10 +52,12 @@ import { useSession } from "@/session/provider";
 import {
   Banner, Button, Chip, ChipRow, EmptyState, Icon, Input, Pressable, Screen, Spinner, Text,
   afficheLibelles, useDisposition,
+  useCibles,
 } from "@/ui";
 import { LARGEUR_PANNEAU_PANIER } from "@/ui/disposition-regles";
 
 export default function Comptoir() {
+  const { min: cible } = useCibles();
   const { snapshot } = useSession();
   const panier = usePanier();
   // La largeur de la PAGE, navigation retirée : c'est elle qui dit si le
@@ -316,7 +318,8 @@ export default function Comptoir() {
         {paniersRanges > 0 ? (
           <Pressable
             onPress={() => router.push("/pos/attente")}
-            className="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
+            className="items-center justify-center rounded-full active:bg-muted"
+            style={{ width: cible, height: cible }}
             accessibilityLabel={`${paniersRanges} panier${paniersRanges > 1 ? "s" : ""} en attente`}
           >
             <Icon name="PauseCircle" size={24} />
@@ -329,9 +332,10 @@ export default function Comptoir() {
         ) : null}
         <Pressable
           onPress={() => router.push("/pos/scan")}
-          className={`h-11 ${
-            afficheLibelles(largeurPage) ? "flex-row gap-2 px-3" : "w-11"
+          className={`${
+            afficheLibelles(largeurPage) ? "flex-row gap-2 px-3" : ""
           } items-center justify-center rounded-full active:bg-muted`}
+          style={afficheLibelles(largeurPage) ? { height: cible } : { width: cible, height: cible }}
           accessibilityLabel="Scanner un code-barres"
         >
           {/* La police d'icônes arrive après le premier rendu : la boîte réserve

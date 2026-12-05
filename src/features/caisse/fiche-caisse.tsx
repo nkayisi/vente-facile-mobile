@@ -34,6 +34,7 @@ import {
   MultiCurrencyTotal, Pressable, Screen, Spinner, Text,
   useIdDeFiche,
   useSortieDeFiche,
+  useCibles,
 } from "@/ui";
 
 const TABLES = ["registers", "register_sessions", "warehouses", "sales", "users"];
@@ -52,6 +53,7 @@ function Paire({ label, valeur }: { label: string; valeur: string }) {
 }
 
 export function FicheCaisse() {
+  const { min: cible } = useCibles();
   const id = useIdDeFiche();
   const sortir = useSortieDeFiche();
   const money = useMonnaie();
@@ -113,6 +115,7 @@ export function FicheCaisse() {
           onPress={() => setOuverte(deplie ? null : s.id)}
           accessibilityRole="button"
           accessibilityLabel={`Clôture du ${s.fermeeLe ? formatDateTimeFr(s.fermeeLe) : "?"}`}
+          style={{ minHeight: cible }}
           className="flex-row items-center gap-3 px-4 py-3"
         >
           <View className="h-9 w-9 items-center justify-center rounded-lg bg-muted">

@@ -280,7 +280,7 @@ export function FeuillePaiement({
       <Sheet ouvert={ouvert} onFermer={fermer} titre="Paiement réussi">
         <View className="items-center gap-4 px-2 py-8">
           <View className="h-20 w-20 items-center justify-center rounded-full bg-success/10">
-            <Icon name="Check" size={40} color="success" />
+            <Icon name="Check" size={40} color="success" fixe />
           </View>
           <Text variant="h4" className="text-center">
             Votre abonnement est actif
@@ -305,7 +305,7 @@ export function FeuillePaiement({
       <Sheet ouvert={ouvert} onFermer={fermer} titre="Paiement en cours">
         <View className="items-center gap-4 px-2 py-8">
           <View className="h-20 w-20 items-center justify-center rounded-full bg-warning/10">
-            <Icon name="Clock" size={36} color="warning" />
+            <Icon name="Clock" size={36} color="warning" fixe />
           </View>
           <Text variant="h4" className="text-center">
             Toujours en traitement

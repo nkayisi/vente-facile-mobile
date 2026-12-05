@@ -18,9 +18,10 @@ import {
 } from "@/session/apres-connexion";
 import { messageEchecConnexion } from "@/session/echec-connexion";
 import { MOTIF_DEMARRAGE, useSession } from "@/session/provider";
-import { Banner, Button, FormField, Input, Logo, Pressable, Screen, Text } from "@/ui";
+import { Banner, Button, FormField, Input, Logo, Pressable, Screen, Text, useCibles } from "@/ui";
 
 export default function Login() {
+  const { min: cible } = useCibles();
   const { login, chooseOrganization, status, lostReason } = useSession();
 
   const [email, setEmail] = useState("");
@@ -175,7 +176,8 @@ export default function Login() {
         onPress={() => router.push("/(auth)/inscription/compte")}
         accessibilityRole="link"
         accessibilityLabel="Créer ma boutique"
-        className="mt-4 items-center py-2"
+        className="mt-4 items-center justify-center"
+        style={{ minHeight: cible }}
       >
         <Text variant="bodySmall">
           Pas encore de compte ?{" "}

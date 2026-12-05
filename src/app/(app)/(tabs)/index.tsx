@@ -99,6 +99,7 @@ import {
   type IconName,
   type TrancheDonut,
   VignetteArticle,
+  useCibles,
 } from "@/ui";
 
 const PERIODES: Periode[] = ["day", "week", "month", "year"];
@@ -236,12 +237,14 @@ function LigneProduit({
   /** Formateur déjà lié à la devise principale : cet écran n'en connaît qu'une. */
   money: (m: number) => string;
 }) {
+  const { min: cible } = useCibles();
   return (
     <Pressable
       onPress={() => router.push(`/article/${produit.id}`)}
       accessibilityRole="button"
       accessibilityLabel={`${produit.nom}, ${produit.rendu}`}
-      className="min-h-11 flex-row items-center gap-3 px-4 py-3"
+      style={{ minHeight: cible }}
+      className="flex-row items-center gap-3 px-4 py-3"
     >
       <View className="h-7 w-7 items-center justify-center rounded-full bg-accent">
         <Text variant="caption" numeric className="font-sans-bold text-accent-foreground">
@@ -294,6 +297,7 @@ function TuileInventaire({
   valeur: React.ReactNode;
   onPress?: () => void;
 }) {
+  const { min: cible } = useCibles();
   const contenu = (
     <>
       <View className={`h-9 w-9 items-center justify-center rounded-lg ${fond}`}>
@@ -312,16 +316,27 @@ function TuileInventaire({
     </>
   );
 
-  const classe = `min-h-14 flex-row items-center gap-3 rounded-lg border border-border p-3 ${fond}`;
-  if (!onPress) return <View className={classe}>{contenu}</View>;
+  const classe = `flex-row items-center gap-3 rounded-lg border border-border p-3 ${fond}`;
+  // La hauteur d'une tuile d'alerte : celle d'une cible, avec sa marge de
+  // lecture (deux lignes de texte). Une classe `min-h-14` restait à 56 sur le
+  // terminal, sous la cible de 60.
+  const hauteur = { minHeight: Math.max(56, cible) };
+  if (!onPress) return <View className={classe} style={hauteur}>{contenu}</View>;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={titre} className={classe}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={titre}
+      className={classe}
+      style={hauteur}
+    >
       {contenu}
     </Pressable>
   );
 }
 
 export default function TableauDeBord() {
+  const { min: cible } = useCibles();
   const { snapshot } = useSession();
   const money = useMonnaie();
   const [periode, setPeriode] = useState<Periode>("month");
@@ -431,7 +446,8 @@ export default function TableauDeBord() {
               accessibilityRole="button"
               accessibilityState={{ selected: actif }}
               accessibilityLabel={LABELS_PERIODE[p].bouton}
-              className={`h-11 flex-1 items-center justify-center rounded-lg border ${
+              style={{ height: cible }}
+              className={`flex-1 items-center justify-center rounded-lg border ${
                 actif ? "border-primary bg-primary" : "border-border bg-card"
               }`}
             >

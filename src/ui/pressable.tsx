@@ -4,9 +4,17 @@
  * Trois choses que `Pressable` de React Native ne fait pas seul et qu'aucun
  * écran ne devrait avoir à refaire :
  *
- * 1. **Une cible d'au moins 44 points.** Un caissier appuie vite, parfois avec
- *    un ongle, parfois avec un gant. Le `hitSlop` compense quand le dessin est
- *    plus petit que la cible utile.
+ * 1. **Une zone touchée qui est la boîte dessinée, et rien d'autre.** Aucun
+ *    `hitSlop` par défaut, et une rétention réduite à la tolérance de
+ *    glissement d'Android. C'est la BOÎTE qui est assez grande (48 points au
+ *    moins, `ui/cibles.ts`), jamais un débord invisible.
+ *
+ *    ⚠ LE DÉBORD DE 8 POINTS QUI VIVAIT ICI FAISAIT OUVRIR LA RANGÉE VOISINE.
+ *    Deux rangées empilées se partageaient une bande de seize points, et
+ *    Android la donne à la rangée du DESSOUS. Reproduit sur le menu du
+ *    terminal : un appui dans le bas de « Synchronisation » ouvrait
+ *    « Opérations à corriger ». Ne pas le remettre « pour agrandir la
+ *    cible » : agrandir la boîte.
  * 2. **Un retour haptique.** Dans un marché bruyant on n'entend pas le
  *    terminal ; la vibration est le seul accusé de réception fiable.
  * 3. **Un état pressé visible**, sans quoi l'utilisateur appuie deux fois.
@@ -17,6 +25,7 @@ import {
   type PressableProps as RNPressableProps,
 } from "react-native";
 
+import { TOLERANCE_APPUI } from "./cibles";
 import { HIT } from "./tokens";
 
 export type HapticKind = "none" | "selection" | "success" | "warning" | "error";
@@ -55,12 +64,16 @@ export function Pressable({
   haptic = "selection",
   onPress,
   hitSlop,
+  pressRetentionOffset = TOLERANCE_APPUI,
   children,
   ...rest
 }: PressableProps) {
   return (
     <RNPressable
-      hitSlop={hitSlop ?? 8}
+      hitSlop={hitSlop}
+      // ⚠ La rétention de React Native (20 à 30 points) faisait partir la cible
+      // de DÉPART quand le doigt glissait sur la voisine avant de se lever.
+      pressRetentionOffset={pressRetentionOffset}
       onPress={(event) => {
         void vibrate(haptic);
         onPress?.(event);

@@ -59,6 +59,7 @@ import {
   useToast,
   type IconName,
   type OptionSelect,
+  useCibles,
 } from "@/ui";
 
 import { sessionOuverte, type SessionCaisse } from "./caisse";
@@ -1312,6 +1313,7 @@ function RangeeClient({
   onChoisir: () => void;
   onRetirer: () => void;
 }) {
+  const { min: cible } = useCibles();
   return (
     <View
       className={`flex-row items-center gap-2 rounded-xl border px-3 py-2 ${
@@ -1338,7 +1340,8 @@ function RangeeClient({
           onPress={onRetirer}
           accessibilityRole="button"
           accessibilityLabel="Retirer le client"
-          className="h-11 w-11 items-center justify-center rounded-lg"
+          className="items-center justify-center rounded-lg"
+          style={{ width: cible, height: cible }}
         >
           <Icon name="X" size={16} color="destructive" />
         </Pressable>

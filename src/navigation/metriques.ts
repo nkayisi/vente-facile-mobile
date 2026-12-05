@@ -1,6 +1,8 @@
 /**
  * Mesures de la coquille, à un seul endroit.
  */
+import { cibles } from "@/ui/cibles";
+import { corpsQuiTient, type CorpsTexte } from "@/ui/typographie";
 
 /**
  * Hauteur de la barre d'onglets, HORS zone sûre.
@@ -77,9 +79,55 @@ export const HAUTEUR_ONGLETS = 49;
  * soustraction faite chez l'appelant pourrait se tromper de sens, et personne
  * ne le verrait sur un appareil sain.
  */
-export function styleBarreOnglets(bas: number): {
+export function styleBarreOnglets(
+  bas: number,
+  facteur = 1
+): {
   height: number;
   paddingBottom: number;
 } {
-  return { height: HAUTEUR_ONGLETS + bas, paddingBottom: bas };
+  return { height: hauteurOnglets(facteur) + bas, paddingBottom: bas };
+}
+
+/**
+ * La hauteur de la barre, HORS zone sûre, sur un écran de ce facteur.
+ *
+ * ⚠ 49 NE SUFFIT QUE SUR UN PETIT TÉLÉPHONE. Un bouton d'onglet fait la hauteur
+ * de la barre moins son filet du haut : 48, la cible minimale du plancher. Dès
+ * le palier suivant (un téléphone de 400 points et plus, c'est-à-dire presque
+ * tous) la cible passe à 51, et la barre restait à 49 : les onglets étaient les
+ * seules cibles de l'application à ne pas suivre. Sur le terminal, 61.
+ */
+export function hauteurOnglets(facteur: number): number {
+  return Math.max(HAUTEUR_ONGLETS, cibles(facteur).min + 1);
+}
+
+/**
+ * Le retrait d'un bouton d'onglet, de chaque côté : `tabVerticalUiKit` de la
+ * barre vendorisée par expo-router (`views/BottomTabItem.js`, `padding: 5`).
+ * Mesuré sur l'émulateur à 360 points : bouton de 72, libellé de 62.
+ */
+export const RETRAIT_ONGLET = 5;
+
+/**
+ * Le corps des libellés de la barre d'onglets : la légende de l'échelle, et
+ * UN SEUL pour les cinq boutons.
+ *
+ * ┌──────────────────────────────────────────────────────────────────────────┐
+ * │ « PARAMÈTRES » SORTAIT « PARAMÈTR… » SUR UN TÉLÉPHONE DE 360 POINTS.    │
+ * │                                                                          │
+ * │ Un bouton y dispose d'un cinquième de la largeur, soit 62 points de      │
+ * │ libellé, et la légende passée de 10,5 à 12 ne tenait plus. Réduire le    │
+ * │ seul libellé trop long donnerait une barre à deux tailles, qui se lit    │
+ * │ comme un défaut ; on réduit la série entière, et seulement de ce qu'il   │
+ * │ faut. Sur un téléphone plus large, rien ne change.                       │
+ * └──────────────────────────────────────────────────────────────────────────┘
+ */
+export function corpsDesOnglets(
+  libelles: readonly string[],
+  facteur: number,
+  largeurBarre: number
+): CorpsTexte {
+  const parBouton = libelles.length > 0 ? largeurBarre / libelles.length : 0;
+  return corpsQuiTient(libelles, "xs", facteur, parBouton - 2 * RETRAIT_ONGLET);
 }

@@ -26,6 +26,7 @@ import { router, usePathname } from "expo-router";
 import { compterNonLues } from "@/data/notifications";
 import { useEnLigne } from "@/data/reseau";
 import { styleDeCible, useLibellesDeBarre } from "@/ui/cible-de-barre";
+import { useCibles } from "@/ui/disposition";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text } from "@/ui/text";
@@ -35,6 +36,7 @@ export function ClocheNotifications() {
   const chemin = usePathname();
   const [nombre, setNombre] = useState(0);
   const avecLibelle = useLibellesDeBarre();
+  const { min: cible } = useCibles();
 
   const vivant = useRef(true);
   useEffect(() => {
@@ -81,11 +83,8 @@ export function ClocheNotifications() {
           ? `Notifications, ${nombre} non lue${nombre > 1 ? "s" : ""}`
           : "Notifications"
       }
-      // Les cibles de la barre se touchent : le `hitSlop` par défaut les ferait
-      // se recouvrir, et un doigt tombé dans la couture ouvrirait le voisin.
-      hitSlop={0}
       className="flex-row items-center justify-center gap-1.5"
-      style={styleDeCible(avecLibelle)}
+      style={styleDeCible(avecLibelle, cible)}
     >
       <View className="items-center justify-center" style={{ width: 28, height: 28 }}>
         <Icon name="Bell" size={22} />

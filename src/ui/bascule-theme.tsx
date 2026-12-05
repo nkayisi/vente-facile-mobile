@@ -27,6 +27,7 @@ import { Fragment, useState } from "react";
 import { View } from "react-native";
 
 import { styleDeCible, useLibellesDeBarre } from "./cible-de-barre";
+import { useCibles } from "./disposition";
 import { Divider } from "./divider";
 import { Icon } from "./icon";
 import { ListItem } from "./list-item";
@@ -40,6 +41,7 @@ export function BasculeTheme() {
   const { preference, setPreference, scheme } = useTheme();
   const [feuille, setFeuille] = useState(false);
   const avecLibelle = useLibellesDeBarre();
+  const { min: cible } = useCibles();
 
   const mode = preference as ModeTheme;
   const courant = LIBELLE_THEME[mode] ?? LIBELLE_THEME.system;
@@ -59,19 +61,8 @@ export function BasculeTheme() {
         // savoir où il en est, c'est-à-dire changer ce qu'il voulait lire.
         accessibilityLabel={`Thème : ${courant.titre}. Appuyer pour passer en ${prochain.titre.toLowerCase()}.`}
         accessibilityHint="Pression longue pour choisir parmi les trois thèmes"
-        // ┌──────────────────────────────────────────────────────────────────┐
-        // │ AUCUN DÉBORDEMENT DE CIBLE : LE VOISIN EST « SE DÉCONNECTER ».   │
-        // │                                                                  │
-        // │ `Pressable` étend sa cible de 8 points par défaut, et le pied du │
-        // │ tiroir laisse 12 points entre les deux boutons : les deux zones  │
-        // │ se recouvriraient sur 4 points de part et d'autre, et le doigt   │
-        // │ qui tombe dans cette couture déconnecterait le caissier en       │
-        // │ pleine journée. La boîte fait DÉJÀ 44 points, la cible tactile   │
-        // │ du produit : il n'y a rien à étendre.                            │
-        // └──────────────────────────────────────────────────────────────────┘
-        hitSlop={0}
         className="flex-row items-center justify-center gap-1.5 rounded-lg"
-        style={styleDeCible(avecLibelle)}
+        style={styleDeCible(avecLibelle, cible)}
       >
         <Icon name={courant.icon} size={20} color="mutedForeground" />
         {avecLibelle ? (

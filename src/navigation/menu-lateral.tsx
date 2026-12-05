@@ -39,12 +39,12 @@ import {
   Logo,
   Pressable,
   Text,
+  useCibles,
   useDisposition,
   useMargesSysteme,
   useRepliNavigation,
 } from "@/ui";
 import { largeurDeLaLaterale } from "@/ui/disposition-regles";
-import { HIT } from "@/ui/tokens";
 import { allerA } from "./aller";
 import { fermerPuis } from "./fermeture";
 import {
@@ -67,6 +67,7 @@ export function MenuLateral({
   permanent?: boolean;
 }) {
   const marges = useMargesSysteme();
+  const c = useCibles();
   const chemin = usePathname();
   const { snapshot, can } = useSession();
   const { demander } = useDeconnexion();
@@ -116,7 +117,7 @@ export function MenuLateral({
             accessibilityRole="button"
             accessibilityLabel="Replier le menu"
             className="items-center justify-center rounded-lg"
-            style={{ width: HIT.min, height: HIT.min }}
+            style={{ width: c.min, height: c.min }}
           >
             <Icon name="PanelLeftClose" size={20} color="mutedForeground" />
           </Pressable>
@@ -126,7 +127,7 @@ export function MenuLateral({
             accessibilityRole="button"
             accessibilityLabel="Fermer le menu"
             className="items-center justify-center rounded-lg"
-            style={{ width: HIT.min, height: HIT.min }}
+            style={{ width: c.min, height: c.min }}
           >
             <Icon name="X" size={20} color="mutedForeground" />
           </Pressable>
@@ -171,7 +172,7 @@ export function MenuLateral({
               accessibilityState={{ selected: active === SECTION_COMPTOIR }}
               accessibilityLabel="Point de vente"
               className="flex-row items-center justify-center gap-2 rounded-lg border border-primary bg-accent px-4 active:bg-primary/15"
-              style={{ minHeight: HIT.min }}
+              style={{ minHeight: c.min }}
             >
               <Icon name="ShoppingCart" size={18} color="primary" />
               <Text variant="label" className="font-sans-semibold text-primary">
@@ -183,6 +184,15 @@ export function MenuLateral({
         {entrees.map((e) => {
           const estActive = e.cle === active;
           return (
+            // ┌──────────────────────────────────────────────────────────────┐
+            // │ UNE CIBLE ENTIÈRE, ET RIEN AU-DELÀ.                         │
+            // │                                                              │
+            // │ La rangée faisait 42,5 points sur le terminal, et `Pressable`│
+            // │ l'étendait de 8 de chaque côté : la voisine du dessous       │
+            // │ prenait la bande commune. Elle fait maintenant la hauteur    │
+            // │ d'une cible (`useCibles`, 60 sur le terminal) et la zone     │
+            // │ touchée s'arrête à son bord.                                 │
+            // └──────────────────────────────────────────────────────────────┘
             <View key={e.cle} className="px-3 py-0.5">
               <Pressable
                 onPress={aller(e.href)}
@@ -190,7 +200,8 @@ export function MenuLateral({
                 accessibilityRole="link"
                 accessibilityState={{ selected: estActive }}
                 accessibilityLabel={e.label}
-                className={`flex-row items-center gap-3 rounded-lg px-4 py-2.5${
+                style={{ minHeight: c.min }}
+                className={`flex-row items-center gap-3 rounded-lg px-4 py-2${
                   estActive ? " bg-primary" : ""
                 }`}
               >
@@ -199,9 +210,12 @@ export function MenuLateral({
                   size={18}
                   color={estActive ? "primaryForeground" : "foreground"}
                 />
+                {/* DEUX lignes, jamais une coupure : sous une grande police
+                    système, « Rapports & statistiques » sortait « Rapports &
+                    statisti… », et une entrée de menu tronquée ne se lit plus. */}
                 <Text
                   variant="bodySmall"
-                  numberOfLines={1}
+                  numberOfLines={2}
                   className={
                     estActive
                       ? "flex-1 font-sans-medium text-primary-foreground"
@@ -286,7 +300,8 @@ export function MenuLateral({
           onPress={aller("/profil")}
           accessibilityRole="link"
           accessibilityLabel="Mon profil"
-          className="flex-row items-center gap-3"
+          className="items-center justify-center"
+          style={{ width: c.min, height: c.min }}
         >
           <Avatar nom={snapshot?.user.full_name} taille={36} />
         </Pressable>
@@ -305,8 +320,8 @@ export function MenuLateral({
           className="flex-row items-center justify-center gap-1.5 rounded-lg"
           style={
             quitterEnToutesLettres
-              ? { height: HIT.min, paddingHorizontal: 8 }
-              : { width: HIT.min, height: HIT.min }
+              ? { height: c.min, paddingHorizontal: 8 }
+              : { width: c.min, height: c.min }
           }
         >
           <Icon name="LogOut" size={20} color="destructive" />
@@ -343,6 +358,7 @@ function LigneAnnexe({
   /** La fabrique du menu : elle referme le tiroir AVANT d'aller quelque part. */
   aller: (href: string) => () => void;
 }) {
+  const { min } = useCibles();
   const couleur = active ? "primaryForeground" : accentuee ? "foreground" : "mutedForeground";
   const texte = active
     ? "flex-1 font-sans-medium text-primary-foreground"
@@ -356,10 +372,14 @@ function LigneAnnexe({
       accessibilityRole="link"
       accessibilityState={{ selected: active }}
       accessibilityLabel={description}
-      className={`flex-row items-center gap-3 rounded-lg px-4 py-2.5${active ? " bg-primary" : ""}`}
+      // Les lignes « Cet appareil » étaient COLLÉES et chacune débordait de 8
+      // points : le bas de « Synchronisation » ouvrait « Opérations à
+      // corriger » (reproduit sur l'émulateur, géométrie du terminal).
+      style={{ minHeight: min }}
+      className={`my-0.5 flex-row items-center gap-3 rounded-lg px-4 py-2${active ? " bg-primary" : ""}`}
     >
       <Icon name={entree.icon} size={18} color={couleur} />
-      <Text variant="bodySmall" numberOfLines={1} className={texte}>
+      <Text variant="bodySmall" numberOfLines={2} className={texte}>
         {entree.label}
       </Text>
       {badge ? <Badge tone={badge.ton}>{badge.texte}</Badge> : null}

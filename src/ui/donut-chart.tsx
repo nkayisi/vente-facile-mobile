@@ -28,7 +28,7 @@ import Svg, { Circle, G, Path } from "react-native-svg";
 
 import { arcsDonut, cheminSecteur } from "@/features/tableau-de-bord/series";
 
-import { useDisposition } from "./disposition";
+import { useCibles, useDisposition } from "./disposition";
 import { diametreDeLAnneau, SEUIL_ANNEAU_A_COTE } from "./disposition-regles";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
@@ -68,6 +68,7 @@ export function DonutChart({
   legendeTotal?: string;
 }) {
   const { colors } = useTheme();
+  const { min: cible } = useCibles();
   const [choisi, setChoisi] = useState<string | null>(null);
   // ┌──────────────────────────────────────────────────────────────────────┐
   // │ SUR UN VOLET LARGE, L'ANNEAU ET SA LÉGENDE PASSENT CÔTE À CÔTE.      │
@@ -136,9 +137,21 @@ export function DonutChart({
             </G>
           </Svg>
 
+          {/* Le texte du centre tient DANS LE TROU, pas dans le carré : posé
+              sur toute la largeur de l'anneau, « Total encaissé » mordait sur
+              la couronne dès que la police système grandissait (relevé à 1,3
+              sur la géométrie du terminal). 0,86 du diamètre intérieur, pour
+              qu'une ligne posée au-dessus du milieu tienne encore dans le
+              cercle. */}
           <View
             pointerEvents="none"
-            className="absolute inset-0 items-center justify-center px-5"
+            className="absolute items-center justify-center"
+            style={{
+              top: 0,
+              bottom: 0,
+              left: r - rInterne * 0.86,
+              width: rInterne * 2 * 0.86,
+            }}
           >
             {/* En dernier recours, c'est la TAILLE qui cède, jamais les
                 chiffres : un total coupé est un faux total. */}
@@ -175,7 +188,8 @@ export function DonutChart({
               accessibilityRole="button"
               accessibilityState={{ selected: selectionne }}
               accessibilityLabel={`${t.label}, ${formater(t.valeur)}, ${formatFixedFr(part(t.valeur), 1)} pour cent`}
-              className={`min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-2 ${
+              style={{ minHeight: cible }}
+              className={`flex-row items-center gap-3 rounded-lg px-2 py-2 ${
                 selectionne ? "bg-muted" : ""
               }`}
             >

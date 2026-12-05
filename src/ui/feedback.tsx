@@ -120,7 +120,7 @@ export function EmptyState({
       {/* Cercle `h-16 w-16` du back-office : c'est ce qui distingue un etat
           vide DELIBERE d'un ecran qui n'a simplement rien charge. */}
       <View className="h-16 w-16 items-center justify-center rounded-full bg-muted">
-        <Icon name={icon} size={32} color="mutedForeground" />
+        <Icon name={icon} size={32} color="mutedForeground" fixe />
       </View>
       {/* ⚠ `self-stretch`, et le centrage par `text-center` : centré par son
           parent, un texte est mesuré à sa largeur PROPRE, et Android la rate

@@ -1,8 +1,10 @@
 import { forwardRef, type ReactNode } from "react";
 import { TextInput, View, type TextInputProps } from "react-native";
 
+import { useCibles, useFacteurTexte } from "./disposition";
 import { Text } from "./text";
 import { useTheme } from "./theme";
+import { ECHELLE_SYSTEME_MAX, corpsDe } from "./typographie";
 
 /**
  * Champ de saisie.
@@ -24,9 +26,18 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
   ref
 ) {
   const { colors } = useTheme();
+  // La saisie suit l'échelle de texte comme le reste : voir `typographie.ts`.
+  // Taille SEULE, sans interligne : sur Android, un `lineHeight` posé sur un
+  // champ décale le curseur sous la ligne de base.
+  const { fontSize } = corpsDe("base", useFacteurTexte());
+  const { champ } = useCibles();
   return (
     <View
-      className={`h-12 flex-row items-center rounded-lg border bg-card px-3 ${
+      // Hauteur MINIMALE, celle d'un champ Material (56, 70 sur le terminal) :
+      // un champ multiligne (adresse, notes) grandit avec ses lignes au lieu de
+      // déborder sous la bordure.
+      style={{ minHeight: champ }}
+      className={`flex-row items-center rounded-lg border bg-card px-3 ${
         invalid ? "border-destructive" : "border-input"
       } ${className}`}
     >
@@ -34,8 +45,12 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
       <TextInput
         ref={ref}
         placeholderTextColor={colors.mutedForeground}
-        className="flex-1 text-base text-foreground"
-        style={style}
+        // ⚠ ÉTIRÉ sur toute la hauteur du cadre : centré, le champ natif ne
+        // faisait que sa hauteur de texte (49 points sur le terminal, dans un
+        // cadre de 70), et un appui dans le bas du cadre ne donnait pas le focus.
+        className="flex-1 self-stretch text-foreground"
+        maxFontSizeMultiplier={ECHELLE_SYSTEME_MAX}
+        style={[{ fontSize }, style]}
         {...rest}
       />
       {trailing ? <View className="ml-2">{trailing}</View> : null}

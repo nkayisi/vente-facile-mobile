@@ -51,6 +51,7 @@ import { creerDevis, type LigneDevisSaisie } from "@/features/ventes/retours-dev
 import {
   Banner, Button, ChampDate, Chip, ChipRow, DataRow, DeclencheurSelect, Divider, FormField,
   Icon, Input, ListeChoix, Pressable, SearchInput, Sheet, Text, useToast,
+  useCibles,
 } from "@/ui";
 
 /** Les échéances que le comptoir propose. Trente jours est l'usage courant. */
@@ -576,12 +577,14 @@ function LigneProposee({
   onModifier: () => void;
   onRetirer: () => void;
 }) {
+  const { min: cible } = useCibles();
   return (
     <View className="flex-row items-center">
       <Pressable
         onPress={onModifier}
         accessibilityRole="button"
         accessibilityLabel={`Modifier ${l.nom}`}
+        style={{ minHeight: cible }}
         className="min-w-0 flex-1 flex-row items-center gap-3 px-3 py-2.5"
         pressedClassName="active:opacity-60"
       >
@@ -601,7 +604,8 @@ function LigneProposee({
         onPress={onRetirer}
         accessibilityRole="button"
         accessibilityLabel={`Retirer ${l.nom} du devis`}
-        className="h-11 w-11 items-center justify-center"
+        className="items-center justify-center"
+        style={{ width: cible, height: cible }}
         pressedClassName="active:opacity-60"
       >
         <Icon name="X" size={16} color="mutedForeground" />

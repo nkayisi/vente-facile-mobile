@@ -35,6 +35,7 @@ import { formatDateFr } from "@vente-facile/core";
 
 import { dateDepuisJourISO, jourISO } from "@/data/dates";
 
+import { useCibles } from "./disposition";
 import { Icon } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
@@ -62,6 +63,7 @@ export function ChampDate({
 }) {
   const [ouvert, setOuvert] = useState(false);
   const { scheme } = useTheme();
+  const { champ } = useCibles();
   const choisie = dateDepuisJourISO(valeur);
 
   return (
@@ -73,7 +75,8 @@ export function ChampDate({
         accessibilityLabel={accessibilityLabel ?? placeholder}
         // Même hauteur et même bordure qu'`Input` : deux champs voisins dont
         // l'un serait plus haut que l'autre se lisent comme un défaut.
-        className={`h-12 flex-row items-center rounded-lg border bg-card px-3 ${
+        style={{ minHeight: champ }}
+        className={`flex-row items-center rounded-lg border bg-card px-3 ${
           invalid ? "border-destructive" : "border-input"
         }`}
       >

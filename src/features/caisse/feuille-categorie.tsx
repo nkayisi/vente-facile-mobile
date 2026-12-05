@@ -44,6 +44,7 @@ import {
 } from "@/features/caisse/categorie";
 import {
   Button, FormField, Input, Pastille, Pressable, Sheet, Switch, Text, useToast,
+  useCibles,
 } from "@/ui";
 
 /** Ce que la feuille ouvre : une création, ou une fiche à corriger. */
@@ -77,6 +78,7 @@ export function FeuilleCategorieCaisse({
    */
   onEnregistre: (id: string, nom: string) => void;
 }) {
+  const { min: cibleTactile } = useCibles();
   const toast = useToast();
   const genre = cible.genre;
   const fiche = cible.mode === "edition" ? cible.fiche : null;
@@ -180,9 +182,10 @@ export function FeuilleCategorieCaisse({
               accessibilityRole="radio"
               accessibilityState={{ selected: couleur === teinte }}
               accessibilityLabel={`Couleur ${teinte}`}
-              // 44 points de cible tactile autour d'une pastille de 28 :
-              // §5.3 règle 5, et un anneau qui dit lequel est choisi.
-              className={`h-11 w-11 items-center justify-center rounded-full border-2 ${
+              // Une cible entière autour d'une pastille de 28 (§5.3 règle 5),
+              // et un anneau qui dit lequel est choisi.
+              style={{ width: cibleTactile, height: cibleTactile }}
+              className={`items-center justify-center rounded-full border-2 ${
                 couleur === teinte ? "border-primary" : "border-transparent"
               }`}
             >

@@ -46,13 +46,17 @@ import {
   Pressable,
   Text,
   Volet,
+  corpsQuiTient,
+  type CorpsTexte,
+  useCibles,
   useDisposition,
+  useEchelleSysteme,
+  useFacteurTexte,
   useMargesSysteme,
   useRepliNavigation,
   type IconName,
 } from "@/ui";
-import { depliageDuRail, largeurDeNavigation } from "@/ui/disposition-regles";
-import { HIT } from "@/ui/tokens";
+import { depliageDuRail, largeurDeNavigation, largeurDuRail } from "@/ui/disposition-regles";
 import { allerA, allerALaSection } from "./aller";
 import { MenuLateral } from "./menu-lateral";
 import {
@@ -72,8 +76,11 @@ const RIEN = () => {};
 export function CoquilleAdaptative({ children }: { children: ReactNode }) {
   const { navigation, fenetre } = useDisposition();
   const marges = useMargesSysteme();
+  const facteur = useFacteurTexte();
   const avecColonne = navigation !== "barre";
-  const largeurColonne = avecColonne ? largeurDeNavigation(navigation, fenetre.largeur) + marges.gauche : 0;
+  const largeurColonne = avecColonne
+    ? largeurDeNavigation(navigation, fenetre.largeur, facteur) + marges.gauche
+    : 0;
   // La marge DROITE revient à la page : en paysage, une encoche ou une barre
   // du système peut s'y trouver, et la barre latérale ne prend que la gauche.
   const droite = avecColonne ? marges.droite : 0;
@@ -103,9 +110,12 @@ function ElementDuRail({
   actif,
   accent = false,
   pastille,
+  corps,
   onPress,
 }: {
   label: string;
+  /** Le même corps pour toutes les entrées du rail : voir `Rail`. */
+  corps: CorpsTexte;
   /** Ce que le lecteur d'écran annonce : le libellé complet du menu. */
   description: string;
   icon: IconName;
@@ -118,6 +128,8 @@ function ElementDuRail({
   pastille?: "destructive" | "warning" | null;
   onPress: () => void;
 }) {
+  // Le rail fait 80 points ; le libellé y garde 4 points de chaque côté.
+  const { pos } = useCibles();
   return (
     <Pressable
       onPress={onPress}
@@ -126,10 +138,18 @@ function ElementDuRail({
       accessibilityState={{ selected: actif }}
       accessibilityLabel={description}
       className="items-center justify-center gap-0.5 py-1"
-      // 52 et non 56 : le rail porte désormais TOUTES les entrées, et chaque
-      // point repris ici en fait tenir davantage sans défiler. La cible reste
-      // au-dessus des 44 du produit.
-      style={{ minHeight: 52 }}
+      // ┌────────────────────────────────────────────────────────────────────┐
+      // │ LA CIBLE DU COMPTOIR, ET PLUS 52 ÉCRIT À LA MAIN.                │
+      // │                                                                    │
+      // │ Le rail vit d'abord au comptoir, où l'on appuie vite et sans      │
+      // │ regarder. À 52 points (6 mm sur le terminal), séparées de 2 et    │
+      // │ étendues de 8 par `Pressable`, deux entrées voisines se           │
+      // │ partageaient 14 points, et c'était celle du DESSOUS qui partait.  │
+      // │ Le rail défile davantage : c'est le prix, et il est juste - un    │
+      // │ défilement se rattrape, une mauvaise section ouverte au comptoir  │
+      // │ fait perdre la vente en cours de vue.                             │
+      // └────────────────────────────────────────────────────────────────────┘
+      style={{ minHeight: pos }}
     >
       {/* Des coins de 8 points, pas une pilule : le rayon de la barre dépliée
           et du bouton « Déplier ». Une pilule pleine se lisait comme une
@@ -148,10 +168,20 @@ function ElementDuRail({
           />
         ) : null}
       </View>
+      {/* ⚠ UN LIBELLÉ DU RAIL RÉTRÉCIT, IL NE SE TRONQUE PAS. Le rail fait
+          80 points quelle que soit l'échelle de texte : à 15 points sur le
+          terminal, « Abonnement » et « Paramètres » sortaient « Abonnem… » et
+          « Paramètr… ». Le rail grandit avec l'échelle, et le corps est
+          CALCULÉ (`corpsQuiTient`) : voir `ui/typographie.ts` pour ce
+          qu'`adjustsFontSizeToFit` en faisait. */}
       <Text
         variant="caption"
         numberOfLines={1}
         className={actif ? "font-sans-medium text-primary" : "text-muted-foreground"}
+        // Le corps intègre DÉJÀ la police du système : la laisser s'appliquer
+        // une seconde fois ferait déborder le libellé du rail.
+        allowFontScaling={false}
+        style={corps}
       >
         {label}
       </Text>
@@ -191,6 +221,30 @@ function Rail() {
   const entrees = entreesDuMenu(can);
   const deplier = depliageDuRail(classe, chemin) === "barre" ? basculer : ouvrir;
 
+  // UN SEUL CORPS POUR TOUT LE RAIL, celui qui fait tenir le plus long
+  // libellé. Chacun calculé pour lui-même, « Abonnement » sortait à 11 points
+  // sous « Stock » à 15 : une colonne de libellés de tailles différentes se
+  // lit comme un défaut, pas comme une hiérarchie.
+  const facteur = useFacteurTexte();
+  const echelle = useEchelleSysteme();
+  const { min: cible } = useCibles();
+  const libelles = [
+    "POS",
+    ...entrees.map((e) => ongletDeLaSection(e.cle).label),
+    ENTREE_MA_JOURNEE.court,
+    ...ENTREES_APPAREIL.map((a) => a.court),
+    "Quitter",
+  ];
+  // Le corps suit la police du système (plafonnée) ; la largeur, non : le
+  // libellé cède plutôt que de déborder.
+  const corps = corpsQuiTient(
+    libelles,
+    "xs",
+    facteur * echelle,
+    // Quatre points de chaque côté : un libellé ne touche pas le filet.
+    largeurDuRail(facteur) - 8
+  );
+
   return (
     <View className="flex-1" style={{ paddingTop: marges.haut, paddingBottom: marges.bas }}>
       {/* Sans marge verticale : son filet prolonge celui de la barre du haut. */}
@@ -201,13 +255,13 @@ function Rail() {
           accessibilityRole="button"
           accessibilityLabel="Déplier le menu"
           className="items-center justify-center rounded-lg"
-          style={{ width: HIT.min, height: HIT.min }}
+          style={{ width: cible, height: cible }}
         >
           <Icon name="PanelLeftOpen" size={20} color="mutedForeground" />
         </Pressable>
       </View>
 
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingVertical: 6, gap: 2 }}>
+      <ScrollView className="flex-1" contentContainerStyle={{ paddingVertical: 6, gap: 4 }}>
         {can(PERMISSION_DU_COMPTOIR) ? (
           <ElementDuRail
             label="POS"
@@ -215,6 +269,7 @@ function Rail() {
             icon="ShoppingCart"
             actif={active === SECTION_COMPTOIR}
             accent
+            corps={corps}
             onPress={() => allerALaSection("/vendre", chemin)}
           />
         ) : null}
@@ -227,6 +282,7 @@ function Rail() {
               description={e.label}
               icon={onglet.icon}
               actif={active === e.cle}
+              corps={corps}
               onPress={() => allerALaSection(e.href, chemin)}
             />
           );
@@ -240,6 +296,7 @@ function Rail() {
           description={ENTREE_MA_JOURNEE.label}
           icon={ENTREE_MA_JOURNEE.icon}
           actif={active === ENTREE_MA_JOURNEE.cle}
+          corps={corps}
           onPress={() => allerA(ENTREE_MA_JOURNEE.href, chemin)}
         />
 
@@ -256,6 +313,7 @@ function Rail() {
               icon={a.icon}
               actif={active === a.cle}
               pastille={badge?.ton ?? null}
+              corps={corps}
               onPress={() => allerA(a.href, chemin)}
             />
           );
@@ -269,6 +327,7 @@ function Rail() {
           description="Se déconnecter"
           icon="LogOut"
           actif={false}
+          corps={corps}
           onPress={demander}
         />
       </ScrollView>

@@ -29,7 +29,7 @@ export function HorsLigneBloquant({
   return (
     <View className="flex-1 items-center justify-center gap-4 px-8">
       <View className="h-16 w-16 items-center justify-center rounded-full bg-muted">
-        <Icon name="CloudDownload" size={32} color="mutedForeground" />
+        <Icon name="CloudDownload" size={32} color="mutedForeground" fixe />
       </View>
       <Text variant="h4" className="text-center">
         {titre}

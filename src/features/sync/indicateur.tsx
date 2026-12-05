@@ -39,7 +39,7 @@ import {
   type ColorToken,
 } from "@/ui";
 import { styleDeCible, useLibellesDeBarre } from "@/ui/cible-de-barre";
-import { HIT } from "@/ui/tokens";
+import { useCibles } from "@/ui/disposition";
 
 import { etatIndicateur, type CouleurIndicateur } from "./indicateur-etat";
 import { useSynchronisation } from "./provider";
@@ -84,6 +84,7 @@ export function IndicateurSync() {
   const reduit = useMouvementReduit();
   const { colors } = useTheme();
   const avecLibelle = useLibellesDeBarre();
+  const { min: cible } = useCibles();
 
   // ⚠ Les deux bascules passent par un MINUTEUR, y compris celle qui arme le
   // maintien avec un délai nul. Un `setState` synchrone dans le corps d'un
@@ -144,18 +145,8 @@ export function IndicateurSync() {
         accessibilityRole="button"
         accessibilityLabel={etat.libelle}
         accessibilityHint={etat.hint}
-        // ┌──────────────────────────────────────────────────────────────────┐
-        // │ AUCUN DÉBORDEMENT DE CIBLE.                                      │
-        // │                                                                  │
-        // │ `Pressable` étend sa zone de 8 points par défaut. Trois boîtes   │
-        // │ de 44 points qui se touchent verraient leurs zones se recouvrir  │
-        // │ sur 16 points, et un doigt tombé dans la couture changerait le   │
-        // │ thème au lieu de synchroniser. La boîte fait DÉJÀ la cible du    │
-        // │ produit : il n'y a rien à étendre. Voir `ui/top-bar.tsx`.        │
-        // └──────────────────────────────────────────────────────────────────┘
-        hitSlop={0}
         className="flex-row items-center justify-center gap-1.5 rounded-lg"
-        style={styleDeCible(avecLibelle)}
+        style={styleDeCible(avecLibelle, cible)}
       >
         {/* La boîte de l'icône porte la pastille : elle reste accrochée au
             glyphe, que le libellé soit là ou non. */}

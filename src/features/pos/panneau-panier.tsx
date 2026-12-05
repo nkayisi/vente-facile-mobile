@@ -41,6 +41,7 @@ import { allerALaSection } from "@/navigation/aller";
 import {
   Button, Dialog, Divider, EmptyState, FormField, Icon, Input, Pressable, Screen, Text, useToast,
   VignetteArticle,
+  useCibles,
 } from "@/ui";
 
 export function PanneauPanier({
@@ -55,6 +56,7 @@ export function PanneauPanier({
    */
   onEncaisser?: () => void;
 }) {
+  const { min: cible } = useCibles();
   const panier = usePanier();
   const chemin = usePathname();
   const [enEdition, setEnEdition] = useState<number | null>(null);
@@ -238,7 +240,8 @@ export function PanneauPanier({
 
             <Pressable
               onPress={() => setRemiseOuverte((v) => !v)}
-              className="mt-1 flex-row items-center gap-1 py-2"
+              className="mt-1 flex-row items-center gap-1"
+              style={{ minHeight: cible }}
               accessibilityLabel="Remise sur le total"
             >
               <Icon name={remiseOuverte ? "ChevronUp" : "Tag"} size={15} color="mutedForeground" />
@@ -367,7 +370,8 @@ export function PanneauPanier({
       <Pressable
         onPress={() => panier.envoyer({ type: "vider" })}
         haptic="warning"
-        className="h-11 justify-center rounded-full px-3 active:bg-muted"
+        className="justify-center rounded-full px-3 active:bg-muted"
+        style={{ height: cible }}
         accessibilityLabel="Vider le panier"
       >
         <Text variant="bodySmall" className="text-destructive">
@@ -484,7 +488,8 @@ export function PanneauPanier({
       <View className="flex-row items-center gap-2 pt-2">
         <Pressable
           onPress={() => router.back()}
-          className="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
+          className="items-center justify-center rounded-full active:bg-muted"
+          style={{ width: cible, height: cible }}
           accessibilityLabel="Retour au comptoir"
         >
           <Icon name="ArrowLeft" size={24} />
@@ -583,6 +588,7 @@ function LigneArticle({
   montant: string;
   onPress: () => void;
 }) {
+  const { min: cible } = useCibles();
   const conditionnement = getPackaging(ligne.product);
   const detail = looseQuantityOf(ligne);
 
@@ -600,7 +606,11 @@ function LigneArticle({
   }
 
   return (
-    <Pressable onPress={onPress} className="flex-row items-center gap-3 px-1 py-3 active:bg-muted">
+    <Pressable
+      onPress={onPress}
+      style={{ minHeight: cible }}
+      className="flex-row items-center gap-3 px-1 py-3 active:bg-muted"
+    >
       {/* La photo d'abord : au comptoir, on reconnaît un article à son image
           avant de lire son nom. */}
       <VignetteArticle uri={ligne.product.image} />

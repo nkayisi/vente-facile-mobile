@@ -1,7 +1,8 @@
 import { ActivityIndicator, View } from "react-native";
 
+import { debordCompact, type Cibles } from "./cibles";
 import { fusionner } from "./classes";
-import { useDisposition } from "./disposition";
+import { useCibles, useDisposition } from "./disposition";
 import { afficheLibelles } from "./disposition-regles";
 import { Icon, type IconName } from "./icon";
 import { Pressable, type HapticKind } from "./pressable";
@@ -16,7 +17,12 @@ export type ButtonVariant =
   | "ghost"
   | "destructive";
 
-/** `pos` monte à 56 points : au comptoir on appuie vite et sans regarder. */
+/**
+ * Les hauteurs viennent de `useCibles()` (`ui/cibles.ts`), jamais d'une classe :
+ * `sm` est un contrôle compact (40 dessinés, 48 touchés par un débord vertical),
+ * `md` la cible minimale (48), `lg` un cran au-dessus, `pos` le comptoir (56).
+ * Toutes grandissent avec le texte sur un grand écran.
+ */
 export type ButtonSize = "sm" | "md" | "lg" | "pos";
 
 const VARIANTS: Record<
@@ -47,11 +53,28 @@ const VARIANTS: Record<
 };
 
 const SIZES: Record<ButtonSize, { box: string; text: "bodySmall" | "label" | "body" }> = {
-  sm: { box: "h-9 px-3", text: "bodySmall" },
-  md: { box: "h-11 px-4", text: "label" },
-  lg: { box: "h-12 px-5", text: "body" },
-  pos: { box: "h-14 px-6", text: "body" },
+  sm: { box: "px-3", text: "bodySmall" },
+  md: { box: "px-4", text: "label" },
+  lg: { box: "px-5", text: "body" },
+  pos: { box: "px-6", text: "body" },
 };
+
+/** La hauteur d'un bouton, et le débord qui complète un bouton compact. */
+function geometrie(size: ButtonSize, c: Cibles): {
+  minHeight: number;
+  hitSlop?: ReturnType<typeof debordCompact>;
+} {
+  switch (size) {
+    case "sm":
+      return { minHeight: c.compacte, hitSlop: debordCompact(c) };
+    case "md":
+      return { minHeight: c.min };
+    case "lg":
+      return { minHeight: c.min + 4 };
+    case "pos":
+      return { minHeight: c.pos };
+  }
+}
 
 export interface ButtonProps {
   children: string;
@@ -84,11 +107,14 @@ export function Button({
   const { colors } = useTheme();
   const v = VARIANTS[variant];
   const s = SIZES[size];
+  const g = geometrie(size, useCibles());
   const inactive = disabled || loading;
 
   return (
     <Pressable
       onPress={inactive ? undefined : onPress}
+      hitSlop={g.hitSlop}
+      style={{ minHeight: g.minHeight }}
       disabled={inactive}
       haptic={inactive ? "none" : haptic}
       accessibilityRole="button"
@@ -141,8 +167,9 @@ export function Button({
       {/* ┌──────────────────────────────────────────────────────────────────┐
           │ UNE SEULE LIGNE, TOUJOURS.                                      │
           │                                                                  │
-          │ Le bouton a une hauteur FIXE (`h-11`…) : une seconde ligne n'y   │
-          │ paraît pas, elle est rognée sans un mot. Et Android en créait    │
+          │ Une seconde ligne doublerait la hauteur du bouton et décalerait  │
+          │ tout ce qui le suit ; dans une rangée de boutons, ils ne seraient│
+          │ plus alignés. Et Android en créait                               │
           │ une sur des libellés qui tiennent : la boîte du texte sort d'un  │
           │ point plus étroite que ce qu'il dessine (arrondi des bords au    │
           │ pixel), et le dernier mot passe à la ligne. Mesuré sur la fiche  │
@@ -196,15 +223,17 @@ export function IconButton({
 }) {
   const v = VARIANTS[variant];
   const avecTexte = afficheLibelles(useDisposition().largeur) && Boolean(texte);
+  const { min } = useCibles();
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
-      className={`h-11 ${
-        avecTexte ? "flex-row gap-2 px-3" : "w-11"
-      } items-center justify-center rounded-lg ${v.box} ${disabled ? "opacity-50" : ""}`}
+      style={avecTexte ? { height: min } : { width: min, height: min }}
+      className={`items-center justify-center rounded-lg ${avecTexte ? "flex-row gap-2 px-3" : ""} ${
+        v.box
+      } ${disabled ? "opacity-50" : ""}`}
     >
       <Icon name={name} size={avecTexte ? 18 : size} color={v.icon} />
       {avecTexte ? (

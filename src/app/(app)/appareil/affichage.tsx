@@ -27,7 +27,7 @@ import { useCallback, useState } from "react";
 import { Platform, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 
-import { HAUTEUR_ONGLETS } from "@/navigation/metriques";
+import { hauteurOnglets } from "@/navigation/metriques";
 import {
   Flux,
   AppBar,
@@ -42,6 +42,7 @@ import {
   Text,
   useDisposition,
   useMargesSysteme,
+  useFacteurTexte,
 } from "@/ui";
 import { LIBELLES, type Verdict } from "@/features/diagnostic/marge-basse";
 import { forcerVerdict, useVerdictForce } from "@/features/diagnostic/simulation";
@@ -57,6 +58,7 @@ const SIMULATIONS: { valeur: Verdict | "reel"; label: string }[] = [
 ];
 
 export default function Affichage() {
+  const barre = hauteurOnglets(useFacteurTexte());
   const m = useMargesSysteme();
   const d = useDisposition();
   const force = useVerdictForce();
@@ -73,7 +75,7 @@ export default function Affichage() {
     `marge posée    bas ${m.bas}`,
     `frame          ${m.fenetre.largeur} x ${m.fenetre.hauteur}`,
     `screen         ${m.ecran.largeur} x ${m.ecran.hauteur}`,
-    `barre onglets  ${HAUTEUR_ONGLETS} + ${m.bas} = ${HAUTEUR_ONGLETS + m.bas}`,
+    `barre onglets  ${barre} + ${m.bas} = ${barre + m.bas}`,
     // La disposition : c'est ce qu'on demandera à un marchand dont la tablette
     // s'affiche de travers. Classe, navigation et largeur du volet disent
     // quelle règle s'est appliquée, et pourquoi.
@@ -171,8 +173,8 @@ export default function Affichage() {
               <ListItem
                 title="Hauteur totale"
                 icon="LayoutDashboard"
-                value={pt(HAUTEUR_ONGLETS + m.bas)}
-                subtitle={`${HAUTEUR_ONGLETS} de barre, plus la marge posée`}
+                value={pt(barre + m.bas)}
+                subtitle={`${barre} de barre, plus la marge posée`}
               />
               <Divider inset />
               <ListItem

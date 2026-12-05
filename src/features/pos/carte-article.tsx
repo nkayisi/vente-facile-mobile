@@ -15,7 +15,7 @@ import { View } from "react-native";
 import { formatQuantity, getPackaging } from "@vente-facile/core";
 
 import { casseDeTitre } from "@/data/casse";
-import { Icon, Pressable, Text, VignetteArticle } from "@/ui";
+import { Icon, Pressable, Text, VignetteArticle, useFacteurTexte, useEchelleSysteme } from "@/ui";
 import type { ArticlePos } from "./catalogue";
 import {
   HAUTEUR_MIN_VIGNETTE_COTE,
@@ -231,6 +231,7 @@ function Visuel({
   stock: string;
   cote: boolean;
 }) {
+  const echelleTexte = useFacteurTexte() * useEchelleSysteme();
   const ton = TONS[etat];
   return (
     <View
@@ -238,12 +239,14 @@ function Visuel({
       // (`self-stretch`) : la rangée l'étire à la hauteur de la colonne de
       // texte, et la carte, qui porte `overflow-hidden`, en arrondit les coins.
       // Empilée, elle prend toute la largeur : 60 points suffisent à l'image et
-      // au bandeau, et la grille d'un téléphone garde ses rangées.
+      // au bandeau, et la grille d'un téléphone garde ses rangées. ⚠ Ces 60
+      // suivent l'échelle du texte : le bandeau la suit déjà, et sous une police
+      // système à 1,3 il recouvrait l'icône d'une vignette restée à 60.
       className={cote ? "self-stretch overflow-hidden" : "overflow-hidden rounded-lg"}
       style={
         cote
           ? { width: LARGEUR_VIGNETTE_COTE, minHeight: HAUTEUR_MIN_VIGNETTE_COTE }
-          : { height: 60 }
+          : { height: Math.round(60 * echelleTexte) }
       }
     >
       {/* ⚠ EN ABSOLU, ET CE N'EST PAS UNE COQUETTERIE. Posée dans le flux, la
@@ -256,12 +259,14 @@ function Visuel({
         <VignetteArticle uri={article.image} taille="plein" />
       </View>
       <View className={`absolute inset-x-0 bottom-0 items-center px-1 py-0.5 ${ton.fond}`}>
-        {/* `leading-4` et non `leading-3` : à 12 points d'interligne pour un
-            texte de 10, la queue de la virgule était rognée, et « 159,5 FLACONS »
-            se lisait « 159.5 », au point anglais (relevé sur le rk3568). */}
+        {/* `text-xs` : 12 points au moins, comme toute légende, et son
+            interligne vient de l'échelle (16 sur un téléphone). Écrit en
+            `text-[10px] leading-3`, la queue de la virgule était rognée et
+            « 159,5 FLACONS » se lisait « 159.5 », au point anglais (relevé sur
+            le rk3568) ; c'est l'interligne de l'échelle qui la garde. */}
         <Text
           numberOfLines={2}
-          className={`text-center text-[10px] font-sans-bold leading-4 ${ton.texte}`}
+          className={`text-center text-xs font-sans-bold ${ton.texte}`}
         >
           {stock}
         </Text>

@@ -162,7 +162,7 @@ export function VoileMiseAJour({
       >
         <View className="items-center gap-3">
           <View className="h-16 w-16 items-center justify-center rounded-full bg-primary/10">
-            <Icon name="Download" size={32} color="primary" />
+            <Icon name="Download" size={32} color="primary" fixe />
           </View>
           <Text variant="h4" className="text-center">
             Mise à jour requise

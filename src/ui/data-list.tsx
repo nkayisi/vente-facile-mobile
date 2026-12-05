@@ -48,14 +48,13 @@
 import { RefreshControl, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 
-import { useRetraitDesRangees } from "./disposition";
+import { useCibles, useFacteurTexte, useRetraitDesRangees } from "./disposition";
 import { Divider } from "./divider";
 import { EmptyState, SkeletonList } from "./feedback";
 import { Icon, type IconName } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
 import { useColor } from "./theme";
-import { HIT } from "./tokens";
 
 export function DataList<T>({
   donnees,
@@ -273,16 +272,21 @@ export function DataRow({
    */
   selectionne?: boolean;
 }) {
+  const { min } = useCibles();
+  const vignetteIcone = Math.round(36 * useFacteurTexte());
   const contenu = (
     <View
       className={`flex-row items-center gap-3 px-4 py-3 ${selectionne ? "bg-accent" : "bg-card"}`}
-      style={{ minHeight: HIT.min }}
+      style={{ minHeight: min }}
     >
       {/* Le liseré dit la sélection sans compter sur la seule couleur de fond,
           qu'un écran pâle au soleil rend difficile à distinguer. */}
       {selectionne ? <RepereSelection /> : null}
       {vignette ?? (icon ? (
-        <View className="h-9 w-9 items-center justify-center rounded-lg bg-muted">
+        <View
+          className="items-center justify-center rounded-lg bg-muted"
+          style={{ width: vignetteIcone, height: vignetteIcone }}
+        >
           <Icon name={icon} size={18} color="mutedForeground" />
         </View>
       ) : null)}

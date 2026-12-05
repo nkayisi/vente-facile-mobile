@@ -45,12 +45,14 @@ import {
   Button,
   ChampSelect,
   FormField,
+  Icon,
   Input,
   type OptionSelect,
   Pressable,
   Screen,
   Stepper,
   Text,
+  useCibles,
 } from "@/ui";
 import { useInscription } from "./_layout";
 
@@ -91,6 +93,7 @@ function devisesProposees(pays: string): OptionSelect[] {
 }
 
 export default function Etablissement() {
+  const { min: cible } = useCibles();
   const { saisie, poser } = useInscription();
   const { chooseOrganization, inscrire } = useSession();
   const [erreurs, setErreurs] = useState<Record<string, string>>({});
@@ -297,6 +300,7 @@ export default function Etablissement() {
           accessibilityRole="checkbox"
           accessibilityState={{ checked: cgu }}
           accessibilityLabel="J'accepte les conditions d'utilisation"
+          style={{ minHeight: cible }}
           className="flex-row items-center gap-3 py-2"
         >
           <View
@@ -304,7 +308,9 @@ export default function Etablissement() {
               cgu ? "border-primary bg-primary" : "border-border"
             }`}
           >
-            {cgu ? <Text className="text-xs text-primary-foreground">✓</Text> : null}
+            {/* Une icône et non un « ✓ » : un glyphe dans une case de 21 points
+                n'a pas à grandir avec l'échelle de texte. */}
+            {cgu ? <Icon name="Check" size={14} color="primaryForeground" /> : null}
           </View>
           <Text variant="bodySmall" className="flex-1">
             J'accepte les conditions d'utilisation et la politique de confidentialité

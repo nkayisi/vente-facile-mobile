@@ -52,6 +52,7 @@ import {
   Banner, Button, DeclencheurSelect, FormField, Icon, Input, ListeChoix,
   ListeChoixMultiple, SearchInput, Sheet, Text, useToast,
   type DemandeChoix, type OptionSelect,
+  useCibles,
 } from "@/ui";
 
 const OPTIONS_PERIMETRE: OptionSelect[] = Object.entries(PERIMETRE_INVENTAIRE).map(
@@ -69,6 +70,7 @@ export function FeuilleNouvelInventaire({
   /** La session est au journal : à l'appelant d'ouvrir sa fiche. */
   onCree: (id: string) => void;
 }) {
+  const { champ: hauteurChamp } = useCibles();
   const toast = useToast();
 
   const [entrepotChoisi, setEntrepotChoisi] = useState<string | null>(null);
@@ -279,7 +281,12 @@ export function FeuilleNouvelInventaire({
           {/* LA DATE EST LUE, PAS SAISIE. Le serveur n'a d'ailleurs aucun champ
               de date : elle vit dans le NOM de la session, comme sur le web. */}
           <FormField label="Date de l'inventaire">
-            <View className="h-12 flex-row items-center gap-2 rounded-lg border border-input bg-muted px-3">
+            {/* La hauteur d'un champ : posée à côté d'un vrai champ, une boîte plus
+                basse se lirait comme un autre genre de contrôle. */}
+            <View
+              style={{ minHeight: hauteurChamp }}
+              className="flex-row items-center gap-2 rounded-lg border border-input bg-muted px-3"
+            >
               <Icon name="Calendar" size={16} color="mutedForeground" />
               <Text variant="bodySmall" className="font-sans-medium">
                 {aujourdhui}

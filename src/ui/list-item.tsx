@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { Icon, type IconName } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
-import { HIT } from "./tokens";
+import { useCibles } from "./disposition";
 
 /**
  * Ligne de liste.
@@ -48,10 +48,11 @@ export function ListItem({
   chevron = false,
   className,
 }: ListItemProps) {
+  const { min } = useCibles();
   const content = (
     <View
       className={`flex-row items-center bg-card px-4${className ? ` ${className}` : ""}`}
-      style={{ minHeight: HIT.min }}
+      style={{ minHeight: min }}
     >
       {leading ?? (icon ? <View className="mr-3"><Icon name={icon} color="mutedForeground" /></View> : null)}
 

@@ -28,13 +28,13 @@
  * │ `ChampDate`. Dans un formulaire, un contrôle plus bas que ses voisins se │
  * │ lit comme un défaut d'alignement.                                        │
  * │                                                                          │
- * │ `filtre` : la grammaire de `Chip` - h-9, rond, peint quand il porte une  │
+ * │ `filtre` : la grammaire de `Chip` - compact, rond, peint quand il porte │
  * │ valeur - pour vivre DANS une rangée de puces. L'état actif y est peint   │
  * │ et pas seulement écrit : dès que la valeur est cachée derrière un        │
  * │ déclencheur, c'est la couleur qui dit qu'un filtre est posé.             │
  * │                                                                          │
- * │ La cible utile reste à 44 points dans les deux cas, par le `hitSlop` de  │
- * │ `Pressable`.                                                             │
+ * │ La hauteur vient de `useCibles()` : `champ` (56, celle d'`Input`) ou    │
+ * │ `compacte` (40) complétée par un débord VERTICAL jusqu'à la cible (48). │
  * └──────────────────────────────────────────────────────────────────────────┘
  *
  * ┌──────────────────────────────────────────────────────────────────────────┐
@@ -60,6 +60,8 @@ import { Fragment, useState } from "react";
 import { View } from "react-native";
 
 import { CaseACocher } from "./checkbox";
+import { debordCompact } from "./cibles";
+import { useCibles } from "./disposition";
 import { Divider } from "./divider";
 import { Icon, type IconName } from "./icon";
 import { ListItem } from "./list-item";
@@ -117,11 +119,11 @@ export interface DemandeChoix {
 const APPARENCES = {
   champ: {
     // Même hauteur et même bordure qu'`Input` : voir le second encadré.
-    base: "h-12 rounded-lg border border-input bg-card px-3",
+    base: "rounded-lg border border-input bg-card px-3",
     taillePastille: 18,
   },
   filtre: {
-    base: "h-9 rounded-full border px-3",
+    base: "rounded-full border px-3",
     taillePastille: 14,
   },
 } as const;
@@ -155,6 +157,7 @@ export function DeclencheurSelect({
   accessibilityLabel?: string;
 }) {
   const a = APPARENCES[apparence];
+  const c = useCibles();
   const peint = apparence === "filtre" && actif;
   const teinte = peint ? "primaryForeground" : "mutedForeground";
 
@@ -191,6 +194,8 @@ export function DeclencheurSelect({
         accessibilityLabel ? `${accessibilityLabel} : ${libelle}` : libelle
       }
       accessibilityState={{ expanded: ouvert, disabled }}
+      hitSlop={apparence === "filtre" ? debordCompact(c) : undefined}
+      style={apparence === "filtre" ? { height: c.compacte } : { minHeight: c.champ }}
       className={`flex-row items-center gap-1.5 ${a.base}${
         peint ? " border-primary bg-primary" : ""
       }${apparence === "filtre" && !peint ? " border-border bg-card" : ""}${

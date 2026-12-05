@@ -9,13 +9,13 @@
  */
 import { ScrollView, View } from "react-native";
 
-import { useDisposition } from "./disposition";
+import { debordCompact } from "./cibles";
+import { useCibles, useDisposition } from "./disposition";
 import { afficheLibelles } from "./disposition-regles";
 import { Icon, type IconName } from "./icon";
 import { Pastille } from "./pastille";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
-import { HIT } from "./tokens";
 
 export function Chip({
   label,
@@ -42,6 +42,11 @@ export function Chip({
    */
   pastille?: string | null;
 }) {
+  // Une puce est un contrôle COMPACT : 40 points dessinés, 48 touchés par un
+  // débord vertical seul. Deux puces voisines d'une rangée ne se partagent
+  // donc rien. Voir `ui/cibles.ts`.
+  const c = useCibles();
+  const debord = debordCompact(c);
   return (
     <Pressable
       onPress={onPress}
@@ -49,7 +54,12 @@ export function Chip({
       disabled={!onPress && !onRetirer}
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={label}
-      className={`h-9 flex-row items-center gap-1.5 rounded-full border px-3 ${
+      hitSlop={debord}
+      // Une puce au libellé d'une lettre (« F ») faisait 37 points de large :
+      // le débord ne s'étend jamais sur les côtés, c'est donc la boîte qui
+      // porte la largeur minimale d'une cible.
+      style={{ height: c.compacte, minWidth: c.min }}
+      className={`flex-row items-center justify-center gap-1.5 rounded-full border px-3 ${
         actif ? "border-primary bg-primary" : "border-border bg-card"
       }`}
     >
@@ -65,12 +75,16 @@ export function Chip({
         {label}
       </Text>
       {onRetirer ? (
+        // La croix occupe toute la hauteur de la puce et son bord droit : un
+        // carré, pas un glyphe de 14 points agrandi par un débord qui
+        // empiéterait sur le libellé.
         <Pressable
           onPress={onRetirer}
           accessibilityRole="button"
           accessibilityLabel={`Retirer le filtre ${label}`}
-          className="ml-0.5 rounded-full"
-          hitSlop={8}
+          className="-mr-3 items-center justify-center rounded-full"
+          hitSlop={debord}
+          style={{ width: c.compacte, height: c.compacte }}
         >
           <Icon name="X" size={14} color={actif ? "primaryForeground" : "mutedForeground"} />
         </Pressable>
@@ -86,7 +100,9 @@ export function Chip({
  * feuille basse à taille dynamique, il n'existe aucune hauteur de parent à
  * hériter, et un `ScrollView` horizontal s'y mesure à zéro. La feuille sortait
  * alors avec son titre et rien d'autre - vérifié sur l'émulateur, sans la
- * moindre erreur en journal. La hauteur est celle d'une puce (`h-9`).
+ * moindre erreur en journal. La hauteur est celle d'une CIBLE, pas d'une puce :
+ * un `ScrollView` rogne ce qui dépasse de sa boîte, débord tactile compris, et
+ * une rangée à la hauteur de la puce aurait coupé la zone touchée à 40 points.
  *
  * ⚠ `flexShrink: 0` pour la raison inverse. Un `ScrollView` se comprime par
  * défaut : posée au-dessus d'une liste longue, comme au comptoir, la rangée
@@ -94,11 +110,12 @@ export function Chip({
  * par le bas (30 points mesurés sur l'émulateur).
  */
 export function ChipRow({ children }: { children: React.ReactNode }) {
+  const { min } = useCibles();
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0, flexShrink: 0, height: 36 }}
+      style={{ flexGrow: 0, flexShrink: 0, height: min }}
       contentContainerStyle={{ alignItems: "center", gap: 8, paddingRight: 16 }}
     >
       {children}
@@ -109,6 +126,7 @@ export function ChipRow({ children }: { children: React.ReactNode }) {
 /** Bouton « Filtres » avec sa pastille de décompte. */
 export function BoutonFiltres({ actifs, onPress }: { actifs: number; onPress: () => void }) {
   const avecTexte = afficheLibelles(useDisposition().largeur);
+  const { min } = useCibles();
   return (
     <Pressable
       onPress={onPress}
@@ -120,7 +138,7 @@ export function BoutonFiltres({ actifs, onPress }: { actifs: number; onPress: ()
       className={`flex-row items-center justify-center gap-1.5 rounded-lg border px-3 ${
         actifs > 0 ? "border-primary bg-accent" : "border-border bg-card"
       }`}
-      style={{ height: HIT.min, minWidth: HIT.min }}
+      style={{ height: min, minWidth: min }}
     >
       <Icon name="Filter" size={18} color={actifs > 0 ? "accentForeground" : "foreground"} />
       {avecTexte ? (
@@ -134,9 +152,11 @@ export function BoutonFiltres({ actifs, onPress }: { actifs: number; onPress: ()
       ) : null}
       {actifs > 0 ? (
         // Pastille RONDE À CONTENU VARIABLE : `min-w` et jamais `w`, sinon
-        // « 12 » déborde du cercle.
-        <View className="h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1">
-          <Text className="text-[11px] font-sans-bold text-primary-foreground">{String(actifs)}</Text>
+        // « 12 » déborde du cercle. `min-h` pour la même raison en hauteur :
+        // le chiffre suit l'échelle de texte, et à 15 points sur un terminal
+        // il sortait d'un cercle de 18.
+        <View className="min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1">
+          <Text className="text-xs font-sans-bold text-primary-foreground">{String(actifs)}</Text>
         </View>
       ) : null}
     </Pressable>

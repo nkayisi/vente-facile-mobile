@@ -24,8 +24,10 @@ import Svg, { Rect } from "react-native-svg";
 
 import { indicesEtiquettes } from "@/features/tableau-de-bord/series";
 
+import { useEchelleSysteme, useFacteurTexte } from "./disposition";
 import { Text } from "./text";
 import { useTheme } from "./theme";
+import { corpsDe, largeurEstimee } from "./typographie";
 
 /** `gap-1.5` de la rangée de barres, en points. L'ancrage des étiquettes en
  *  dépend : deux valeurs à tenir en phase finiraient par diverger. */
@@ -85,8 +87,12 @@ export function BarChart({
   // │ CELLULE reste, vide, pour que l'alignement sur les barres tienne -   │
   // │ retirer la vue décalerait tout l'axe.                                │
   // └──────────────────────────────────────────────────────────────────────┘
+  // Le facteur des étiquettes de l'axe : notre échelle ET la police du
+  // système (plafonnée), que `Text` leur applique. Les compter sans elle
+  // ferait se chevaucher les étiquettes d'un réglage agrandi.
+  const facteur = useFacteurTexte() * useEchelleSysteme();
   const largeurEtiquette =
-    Math.max(...points.map((p) => p.label.length), 1) * 6.6 + 6;
+    Math.max(0, ...points.map((p) => largeurEstimee(p.label, "xs", facteur))) + 6;
   const tiennent = largeur > 0 ? Math.floor(largeur / largeurEtiquette) : 2;
   const visibles = indicesEtiquettes(
     points.length,
@@ -160,7 +166,9 @@ export function BarChart({
           └────────────────────────────────────────────────────────────────┘ */}
       <View
         className="mt-1.5"
-        style={{ height: 16 }}
+        // Une ligne de légende : les étiquettes en absolu ne donnent pas de
+        // hauteur à leur rangée, et 16 en dur rognait celles du terminal.
+        style={{ height: corpsDe("xs", facteur).lineHeight }}
         onLayout={(e) => setLargeur(e.nativeEvent.layout.width)}
       >
         {largeur > 0

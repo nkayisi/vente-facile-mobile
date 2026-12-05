@@ -25,6 +25,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ColorValue } from "react-native";
 import type { ComponentProps } from "react";
 
+import { useFacteurTexte } from "./disposition";
 import { LUCIDE, type NomLucide } from "./icons/registre";
 import { useTheme } from "./theme";
 import type { Palette } from "./tokens";
@@ -49,11 +50,31 @@ export interface IconProps {
   color?: keyof Palette;
   /** Épaisseur du trait lucide. 2 est la valeur du web. Sans effet sur Ionicons. */
   strokeWidth?: number;
+  /**
+   * Taille FIXE, hors de l'échelle : pour une icône dont la boîte est fixe et
+   * qui ne doit pas grandir avec le texte. Rare : par défaut, une icône
+   * accompagne un texte et suit sa taille.
+   */
+  fixe?: boolean;
 }
 
-export function Icon({ name, size = 20, color = "foreground", strokeWidth = 2 }: IconProps) {
+/**
+ * ⚠ L'ICÔNE SUIT LE TEXTE. Sur le terminal le texte grandit de 25 % : une icône
+ * de 20 points à côté d'un libellé de 20 points s'y lisait comme un point.
+ * `size` est donc la taille d'un TÉLÉPHONE, multipliée par le facteur de texte
+ * (`ui/typographie.ts`).
+ */
+export function Icon({
+  name,
+  size = 20,
+  color = "foreground",
+  strokeWidth = 2,
+  fixe = false,
+}: IconProps) {
   const { colors } = useTheme();
-  return <IconBrute name={name} size={size} color={colors[color]} strokeWidth={strokeWidth} />;
+  const facteur = useFacteurTexte();
+  const taille = fixe ? size : Math.round(size * facteur);
+  return <IconBrute name={name} size={taille} color={colors[color]} strokeWidth={strokeWidth} />;
 }
 
 /**

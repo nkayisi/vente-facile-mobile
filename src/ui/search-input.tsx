@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
+import { useCibles } from "./disposition";
 import { Icon } from "./icon";
 import { Input } from "./input";
 import { Pressable } from "./pressable";
@@ -30,6 +31,7 @@ export function SearchInput({
   accessibilityLabel?: string;
 }) {
   const [saisie, setSaisie] = useState(valeur);
+  const { min: cible } = useCibles();
   const dernier = useRef(valeur);
 
   // Remise à niveau quand l'appelant efface les filtres depuis l'extérieur.
@@ -63,7 +65,10 @@ export function SearchInput({
             onPress={() => setSaisie("")}
             accessibilityRole="button"
             accessibilityLabel="Effacer la recherche"
-            hitSlop={8}
+            // Une cible entière, collée au bord droit du champ : un glyphe de
+            // 18 points agrandi par un débord invisible se visait mal.
+            className="-mr-3 items-center justify-center"
+            style={{ width: cible, height: cible }}
           >
             <Icon name="X" size={18} color="mutedForeground" />
           </Pressable>

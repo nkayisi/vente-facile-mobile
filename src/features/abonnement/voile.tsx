@@ -163,7 +163,7 @@ export function VoileAbonnement({ motif }: { motif: MotifPorteFermee }) {
       >
         <View className="items-center gap-3">
           <View className="h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
-            <Icon name="Lock" size={32} color="destructive" />
+            <Icon name="Lock" size={32} color="destructive" fixe />
           </View>
           <Text variant="h4" className="text-center">
             {titreDe(abonnement?.status ?? "none", motif)}

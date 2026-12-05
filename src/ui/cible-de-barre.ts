@@ -10,21 +10,22 @@
  * │ ni l'écran « thème automatique » (relevé par l'utilisateur, 2026-11-21). │
  * └──────────────────────────────────────────────────────────────────────────┘
  *
- * ⚠ LA CIBLE GARDE SES 44 POINTS DE HAUT, et le `hitSlop={0}` des trois voisines
- * reste nécessaire : elles se touchent toujours.
+ * ⚠ LA CIBLE GARDE LA HAUTEUR D'UNE CIBLE (`useCibles().min`), même avec son
+ * libellé. Les voisines se touchent : aucune n'a de débord (`Pressable` n'en
+ * pose plus par défaut).
  */
 import type { ViewStyle } from "react-native";
 
 import { useDisposition } from "./disposition";
 import { afficheLibelles } from "./disposition-regles";
-import { HIT } from "./tokens";
 
 export function useLibellesDeBarre(): boolean {
   return afficheLibelles(useDisposition().largeur);
 }
 
-export function styleDeCible(avecLibelle: boolean): ViewStyle {
+/** `cible` : `useCibles().min`, la hauteur d'une cible sur cet écran. */
+export function styleDeCible(avecLibelle: boolean, cible: number): ViewStyle {
   return avecLibelle
-    ? { height: HIT.min, paddingHorizontal: 10 }
-    : { width: HIT.min, height: HIT.min };
+    ? { height: cible, paddingHorizontal: 10 }
+    : { width: cible, height: cible };
 }

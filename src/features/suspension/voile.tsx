@@ -85,7 +85,7 @@ export function VoileSuspension({ nom }: { nom: string }) {
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }} className="px-6">
         <View className="items-center gap-3">
           <View className="h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
-            <Icon name="Ban" size={32} color="destructive" />
+            <Icon name="Ban" size={32} color="destructive" fixe />
           </View>
           <Text variant="h4" className="text-center">
             Établissement suspendu

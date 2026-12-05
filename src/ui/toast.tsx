@@ -13,9 +13,9 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 
-import { HAUTEUR_ONGLETS } from "@/navigation/metriques";
+import { hauteurOnglets } from "@/navigation/metriques";
 
-import { useDisposition } from "./disposition";
+import { useDisposition, useFacteurTexte } from "./disposition";
 import { Icon, type IconName } from "./icon";
 import { Text } from "./text";
 import { useMargesSysteme } from "./zone-sure";
@@ -41,6 +41,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   const marges = useMargesSysteme();
   const { navigation } = useDisposition();
+  const facteur = useFacteurTexte();
 
   const montrer = useCallback((ton: TonToast, message: string) => {
     if (minuteur.current) clearTimeout(minuteur.current);
@@ -75,7 +76,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
            * l'émulateur. En bas, il ne recouvre que du vide, il est près du
            * pouce, et c'est la convention de la plateforme.
            *
-           * `HAUTEUR_ONGLETS` est mesurée et non lue : `useBottomTabBarHeight`
+           * La hauteur des onglets est calculée et non lue : `useBottomTabBarHeight`
            * n'est disponible que SOUS le navigateur d'onglets, alors que ce
            * fournisseur est monté au-dessus - il doit aussi servir les écrans
            * plein écran du comptoir, qui n'ont pas de barre.
@@ -86,7 +87,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           // points au-dessus de rien. Sur un grand écran il garde la largeur
           // d'une phrase, centré, au lieu de barrer tout l'écran.
           style={{
-            bottom: marges.bas + (navigation === "barre" ? HAUTEUR_ONGLETS : 0) + 12,
+            bottom: marges.bas + (navigation === "barre" ? hauteurOnglets(facteur) : 0) + 12,
           }}
         >
           <View

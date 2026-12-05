@@ -41,7 +41,7 @@
 import { Tabs, router } from "expo-router";
 
 import { IndicateurSync } from "@/features/sync/indicateur";
-import { styleBarreOnglets } from "@/navigation/metriques";
+import { corpsDesOnglets, styleBarreOnglets } from "@/navigation/metriques";
 import { ecransDeLaBarre } from "@/navigation/onglets";
 import { useTiroir } from "@/navigation/tiroir";
 import { useSession } from "@/session/provider";
@@ -49,6 +49,8 @@ import {
   IconBrute,
   TopBar,
   useDisposition,
+  useEchelleSysteme,
+  useFacteurTexte,
   useMargesSysteme,
   useTheme,
 } from "@/ui";
@@ -61,15 +63,27 @@ function Coquille() {
   // zéro alors qu'il dessine une barre, elle se pose DESSUS - à l'endroit le
   // plus tapé de l'application, cinq cibles permanentes. `styleBarreOnglets`
   // reprend sa formule avec la marge corrigée.
-  const { bas } = useMargesSysteme();
+  const { bas, gauche, droite } = useMargesSysteme();
   const { ouvrir } = useTiroir();
-  const { navigation } = useDisposition();
+  const { navigation, fenetre } = useDisposition();
+  const facteur = useFacteurTexte();
+  const echelle = useEchelleSysteme();
   const avecBarre = navigation === "barre";
   const { snapshot, can } = useSession();
   // Cinq boutons, choisis selon les droits. ⚠ L'ORDRE des écrans, lui, ne
   // bouge jamais : le réordonner barre montée fait planter Fabric. Voir
   // `onglets.ts`.
   const ecrans = ecransDeLaBarre(can);
+  // Un seul corps pour les cinq libellés, calculé sur la largeur d'un bouton :
+  // « Paramètres » ne tenait pas sur un téléphone de 360 points.
+  // Le corps intègre la police du système (plafonnée) : la barre la laisse
+  // ensuite de côté (`tabBarAllowFontScaling`), sinon elle s'appliquerait deux
+  // fois et le libellé déborderait de son bouton.
+  const legende = corpsDesOnglets(
+    ecrans.flatMap((e) => (e.bouton ? [e.bouton] : [])),
+    facteur * echelle,
+    fenetre.largeur - gauche - droite
+  );
 
   return (
     <Tabs
@@ -102,9 +116,14 @@ function Coquille() {
         tabBarStyle: {
           backgroundColor: colors.card,
           borderTopColor: colors.border,
-          ...styleBarreOnglets(bas),
+          ...styleBarreOnglets(bas, facteur),
         },
-        tabBarLabelStyle: { fontFamily: "Inter_500Medium", fontSize: 11 },
+        // Le libellé d'un onglet n'est pas un `Text` de `@/ui` : React
+        // Navigation le dessine. Il prend la légende de l'échelle (12 points
+        // au moins, 10,5 auparavant), et ne cède à 11 que si un libellé ne
+        // tient pas dans son bouton.
+        tabBarLabelStyle: { fontFamily: "Inter_500Medium", fontSize: legende.fontSize },
+        tabBarAllowFontScaling: false,
         sceneStyle: avecBarre
           ? undefined
           : { paddingBottom: bas, backgroundColor: colors.background },
@@ -121,7 +140,10 @@ function Coquille() {
             // bouton reste atteignable depuis le tiroir, et elle y garde sa barre
             // d'onglets.
             href: e.bouton ? undefined : null,
-            tabBarIcon: ({ color }) => <IconBrute name={e.icon} color={color} size={22} />,
+            // L'icône suit le texte, comme `Icon` : voir `ui/icon.tsx`.
+            tabBarIcon: ({ color }) => (
+              <IconBrute name={e.icon} color={color} size={Math.round(22 * facteur)} />
+            ),
           }}
         />
       ))}

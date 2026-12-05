@@ -79,6 +79,7 @@ import {
   StatStrip,
   StatStripItem,
   Text,
+  useCibles,
 } from "@/ui";
 import { usePerimetreParDefaut } from "@/features/perimetre/use-perimetre";
 
@@ -99,6 +100,7 @@ const TABLES = [
 const VISIBLES = 10;
 
 export default function Ventes() {
+  const { min: cible } = useCibles();
   const { can } = useSession();
   const money = useMonnaie();
   const [recherche, setRecherche] = useState("");
@@ -370,7 +372,8 @@ export default function Ventes() {
             onPress={() => router.push("/vente/historique")}
             accessibilityRole="link"
             accessibilityLabel="Voir tout l'historique des ventes"
-            className="h-11 flex-row items-center gap-1 pl-2"
+            style={{ height: cible }}
+            className="flex-row items-center gap-1 pl-2"
           >
             <Text variant="bodySmall" className="font-sans-medium text-primary">
               Voir tout
@@ -428,6 +431,7 @@ export default function Ventes() {
                     onPress={() => router.push(`/vente/${v.id}`)}
                     accessibilityRole="button"
                     accessibilityLabel={`Vente ${v.reference}`}
+                    style={{ minHeight: cible }}
                     className="flex-row items-center gap-3 px-4 py-3"
                   >
                     <View className="h-9 w-9 items-center justify-center rounded-lg bg-muted">
@@ -505,7 +509,8 @@ export default function Ventes() {
                   onPress={() => router.push("/vente/historique")}
                   accessibilityRole="link"
                   accessibilityLabel={`Voir les ${restantes} autres ventes du jour`}
-                  className="min-h-11 items-center justify-center px-4 py-3"
+                  style={{ minHeight: cible }}
+                  className="items-center justify-center px-4 py-3"
                 >
                   <Text variant="bodySmall" className="font-sans-medium text-primary">
                     {`Voir les ${restantes} autres ventes du jour`}

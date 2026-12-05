@@ -22,6 +22,7 @@
  */
 import { View } from "react-native";
 
+import { useCibles, useFacteurTexte } from "./disposition";
 import { Icon } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
@@ -34,9 +35,13 @@ export function CaseACocher({
   coche: boolean;
   disabled?: boolean;
 }) {
+  // Le carré suit le texte qu'il accompagne : 20 points sur un téléphone,
+  // 25 sur le terminal.
+  const cote = Math.round(20 * useFacteurTexte());
   return (
     <View
-      className={`h-5 w-5 items-center justify-center rounded-sm border ${
+      style={{ width: cote, height: cote }}
+      className={`items-center justify-center rounded-sm border ${
         coche ? "border-primary bg-primary" : "border-input"
       } ${disabled ? "opacity-60" : ""}`}
     >
@@ -65,16 +70,18 @@ export function Checkbox({
   disabled?: boolean;
   accessibilityHint?: string;
 }) {
+  const { min } = useCibles();
   return (
     <Pressable
       onPress={disabled ? undefined : onBasculer}
+      style={{ minHeight: min }}
       disabled={disabled}
       haptic="selection"
       accessibilityRole="checkbox"
       accessibilityState={{ checked: coche, disabled }}
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
-      className={`min-h-11 flex-row items-center gap-2.5 ${disabled ? "opacity-60" : ""}`}
+      className={`flex-row items-center gap-2.5 ${disabled ? "opacity-60" : ""}`}
     >
       <CaseACocher coche={coche} disabled={disabled} />
       <Text variant="label" className="min-w-0 flex-1">

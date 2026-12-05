@@ -55,6 +55,7 @@ import {
   Text,
   useDisposition,
   useMouvementReduit,
+  useCibles,
 } from "@/ui";
 import { styleDeLaPage } from "./geometrie";
 import { PileCartes } from "./pile-cartes";
@@ -357,6 +358,7 @@ export function ActionEntete({
   c: Carrousel;
   onTerminer: () => void;
 }) {
+  const { min: cible } = useCibles();
   const dernier = c.index >= VUES.length - 1;
   const libelle = libelleEntete(c.index);
 
@@ -367,7 +369,8 @@ export function ActionEntete({
       accessibilityLabel={
         dernier ? "Revoir la présentation" : "Passer la présentation"
       }
-      className="min-h-11 justify-center px-3"
+      style={{ minHeight: cible }}
+      className="justify-center px-3"
     >
       <Text variant="label" className="text-muted-foreground">
         {libelle}

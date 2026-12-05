@@ -14,6 +14,7 @@
  */
 import { ScrollView, View } from "react-native";
 
+import { useCibles } from "./disposition";
 import { Icon, type IconName } from "./icon";
 import { Pressable } from "./pressable";
 import { Text } from "./text";
@@ -33,6 +34,8 @@ export function Segmented<T extends string>({
   valeur: T;
   onChange: (v: T) => void;
 }) {
+  // Les onglets se touchent : aucun débord, la boîte fait la cible.
+  const { min } = useCibles();
   const contenu = options.map((o) => {
     const actif = o.valeur === valeur;
     return (
@@ -43,7 +46,8 @@ export function Segmented<T extends string>({
         accessibilityRole="tab"
         accessibilityState={{ selected: actif }}
         accessibilityLabel={o.label}
-        className={`h-11 flex-row items-center gap-1.5 border-b-2 px-4 ${
+        style={{ minHeight: min }}
+        className={`flex-row items-center gap-1.5 border-b-2 px-4 ${
           actif ? "border-primary" : "border-transparent"
         }`}
       >

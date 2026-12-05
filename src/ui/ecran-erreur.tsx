@@ -32,6 +32,9 @@
 import { Pressable, ScrollView, Text, View, useColorScheme } from "react-native";
 
 import { PALETTES } from "./tokens";
+// Le PLANCHER de l'échelle, sans le facteur de l'écran : ce module est monté
+// hors de tout fournisseur, et un écran d'erreur n'a pas à en dépendre.
+import { ECHELLE_PLANCHER } from "./typographie";
 
 /** La forme qu'expo-router passe à un `ErrorBoundary` de route. */
 export interface EcranErreurProps {
@@ -70,11 +73,11 @@ export function EcranErreur({ error, retry }: EcranErreurProps) {
           gap: 16,
         }}
       >
-        <Text style={{ color: c.foreground, fontSize: 20, fontWeight: "700" }}>
+        <Text style={{ color: c.foreground, ...ECHELLE_PLANCHER.xl, fontWeight: "700" }}>
           {"Cet écran n'a pas pu s'afficher"}
         </Text>
 
-        <Text style={{ color: c.mutedForeground, fontSize: 15, lineHeight: 22 }}>
+        <Text style={{ color: c.mutedForeground, ...ECHELLE_PLANCHER.base }}>
           {"Vos données sont intactes : rien n'a été perdu, et ce qui attend son "}
           {"envoi partira à la prochaine synchronisation."}
         </Text>
@@ -89,7 +92,7 @@ export function EcranErreur({ error, retry }: EcranErreurProps) {
           }}
         >
           <Text
-            style={{ color: c.mutedForeground, fontSize: 13, lineHeight: 19 }}
+            style={{ color: c.mutedForeground, ...ECHELLE_PLANCHER.sm }}
             selectable
           >
             {phrase(error)}
@@ -118,7 +121,7 @@ export function EcranErreur({ error, retry }: EcranErreurProps) {
               justifyContent: "center",
             }}
           >
-            <Text style={{ color: c.primaryForeground, fontSize: 16, fontWeight: "600" }}>
+            <Text style={{ color: c.primaryForeground, fontSize: ECHELLE_PLANCHER.base.fontSize, fontWeight: "600" }}>
               Réessayer
             </Text>
           </Pressable>
@@ -147,7 +150,7 @@ export function EcranErreur({ error, retry }: EcranErreurProps) {
               justifyContent: "center",
             }}
           >
-            <Text style={{ color: c.foreground, fontSize: 16, fontWeight: "600" }}>
+            <Text style={{ color: c.foreground, fontSize: ECHELLE_PLANCHER.base.fontSize, fontWeight: "600" }}>
               {"Revenir à l'accueil"}
             </Text>
           </Pressable>

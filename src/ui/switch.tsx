@@ -10,6 +10,8 @@
  */
 import { Switch as RNSwitch, View } from "react-native";
 
+import { useCibles } from "./disposition";
+import { Pressable } from "./pressable";
 import { Text } from "./text";
 import { useColor } from "./theme";
 
@@ -30,6 +32,7 @@ export function Switch({
   const primary = useColor("primary");
   const secondary = useColor("secondary");
   const card = useColor("card");
+  const { min } = useCibles();
 
   const interrupteur = (
     <RNSwitch
@@ -43,13 +46,25 @@ export function Switch({
 
   if (!label) return interrupteur;
 
+  // ⚠ TOUTE LA RANGÉE BASCULE, pas le seul contrôle natif. On vise le libellé,
+  // qu'on vient de lire ; un interrupteur de 36 points au bord de l'écran est
+  // la cible que tout le monde rate. L'interrupteur garde son propre appui.
   return (
-    <View className={`flex-row items-center justify-between gap-4${desactive ? " opacity-50" : ""}`}>
+    <Pressable
+      onPress={desactive ? undefined : () => onChange(!valeur)}
+      disabled={desactive}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: valeur, disabled: desactive }}
+      accessibilityLabel={label}
+      accessibilityHint={aide}
+      style={{ minHeight: min }}
+      className={`flex-row items-center justify-between gap-4${desactive ? " opacity-50" : ""}`}
+    >
       <View className="min-w-0 flex-1">
         <Text variant="label">{label}</Text>
         {aide ? <Text variant="caption">{aide}</Text> : null}
       </View>
       {interrupteur}
-    </View>
+    </Pressable>
   );
 }
