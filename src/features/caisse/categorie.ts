@@ -22,6 +22,8 @@
  * Module PUR : il décide de ce qui part au serveur, et de ce que la liste
  * montre quand le journal n'a pas encore été vidé.
  */
+import { lireNature, natureAEnvoyer, type NatureDepense } from "@vente-facile/core";
+
 import type { EtatEnvoi } from "@/sync";
 
 /**
@@ -98,6 +100,20 @@ export interface SaisieCategorie {
    * L'omettre rendrait la désactivation impossible, en silence.
    */
   actif?: boolean;
+  /**
+   * La NATURE d'une catégorie de dépense : seule une charge réduit le bénéfice
+   * net (`@vente-facile/core/natures-depense`). Ignorée pour une recette.
+   */
+  nature?: NatureDepense | null;
+}
+
+/** Ce qu'un corps de catégorie porte, nature comprise quand elle part. */
+export interface CorpsCategorie {
+  name: string;
+  description: string;
+  color: string;
+  is_active: boolean;
+  nature?: NatureDepense;
 }
 
 /**
@@ -108,17 +124,16 @@ export interface SaisieCategorie {
  * exigent un `slug` fabriqué à la saisie - ne pas transposer : ces deux
  * modèles-ci n'en portent aucun.
  */
-export function corpsCategorie(saisie: SaisieCategorie): {
-  name: string;
-  description: string;
-  color: string;
-  is_active: boolean;
-} {
+export function corpsCategorie(saisie: SaisieCategorie): CorpsCategorie {
+  const nature = saisie.genre === "depense" ? lireNature(saisie.nature) : null;
   return {
     name: saisie.nom.trim(),
     description: (saisie.description ?? "").trim(),
     color: couleurValide(saisie.couleur) ?? COULEUR_DEFAUT[saisie.genre],
     is_active: saisie.actif ?? true,
+    // À la création, une nature choisie part toujours : le serveur ne la
+    // devinerait pas, il poserait « charge ».
+    ...(nature ? { nature } : {}),
   };
 }
 
@@ -130,9 +145,40 @@ export function corpsCategorie(saisie: SaisieCategorie): {
  */
 export function corpsModificationCategorie(
   id: string,
-  saisie: SaisieCategorie
-): { id: string; name: string; description: string; color: string; is_active: boolean } {
-  return { id, ...corpsCategorie(saisie) };
+  saisie: SaisieCategorie,
+  /** La nature de la fiche avant la saisie : `null` vaut charge. */
+  natureAvant: NatureDepense | null = null
+): CorpsCategorie & { id: string } {
+  // ┌──────────────────────────────────────────────────────────────────────┐
+  // │ EN MODIFICATION, LA NATURE NE PART QUE SI ELLE A CHANGÉ.             │
+  // │                                                                      │
+  // │ C'est une écriture explicite de la nature qui tranche la proposition │
+  // │ du serveur (`nature_proposee`) : la renvoyer à chaque renommage      │
+  // │ effacerait une question que le propriétaire n'a pas tranchée.        │
+  // └──────────────────────────────────────────────────────────────────────┘
+  const { nature: _ignoree, ...reste } = corpsCategorie({ ...saisie, nature: null });
+  const nature =
+    saisie.genre === "depense" ? natureAEnvoyer(natureAvant, saisie.nature) : undefined;
+  return { id, ...reste, ...(nature ? { nature } : {}) };
+}
+
+/**
+ * Trancher la nature PROPOSÉE d'une catégorie : la confirmer, ou garder charge.
+ *
+ * ⚠ La nature part TOUJOURS ici, même « charge » inchangée : c'est l'écriture
+ * explicite qui efface la proposition au serveur. Garder « charge » est un
+ * choix, pas une absence de choix.
+ *
+ * ⚠ ET ELLE PART SEULE. Le corps portait aussi le nom, la description, la
+ * couleur et l'état de la copie LOCALE : une rubrique renommée au back-office
+ * mais pas encore redescendue reprenait son ancien nom au serveur, sans que
+ * personne l'ait demandé. Le back-office n'envoie lui aussi que la nature.
+ */
+export function corpsTrancheNature(
+  id: string,
+  nature: NatureDepense
+): { id: string; nature: NatureDepense } {
+  return { id, nature };
 }
 
 
@@ -149,16 +195,50 @@ export interface CategorieFusionnee {
   couleur: string | null;
   description: string;
   actif: boolean;
+  /** La nature d'une catégorie de dépense ; `null` vaut charge, ou recette. */
+  nature: NatureDepense | null;
+  /**
+   * La nature que le serveur PROPOSE d'après le nom, en attendant que le
+   * propriétaire tranche. `null` : rien à trancher.
+   */
+  natureProposee: NatureDepense | null;
   envoi: EtatEnvoi | null;
 }
 
-/** Ce que le journal porte pour une rubrique, création comme modification. */
+/** Une CRÉATION en file : son corps porte toujours tout (`corpsCategorie`). */
 export interface CategorieEnFile {
   id: string;
   nom: string;
   couleur: string | null;
   description: string;
   actif: boolean;
+  /**
+   * `undefined` : le corps ne porte pas de nature (elle ne change pas). Une
+   * valeur : elle a été écrite, donc la proposition du serveur est tranchée.
+   */
+  nature?: NatureDepense;
+  envoi: EtatEnvoi;
+}
+
+/**
+ * Une MODIFICATION en file : seulement les champs que son corps porte.
+ *
+ * ┌──────────────────────────────────────────────────────────────────────────┐
+ * │ UN CHAMP ABSENT VEUT DIRE « NE TOUCHE PAS », COMME AU SERVEUR.          │
+ * │                                                                          │
+ * │ Le serveur rejoue l'acte avec `partial=True`. Trancher une nature        │
+ * │ n'envoie que `{id, nature}` : y lire un nom vide ou un « actif » par     │
+ * │ défaut ferait afficher une rubrique sans nom, ou réactivée, jusqu'au     │
+ * │ prochain tirage.                                                         │
+ * └──────────────────────────────────────────────────────────────────────────┘
+ */
+export interface ModificationEnFile {
+  id: string;
+  nom?: string;
+  couleur?: string | null;
+  description?: string;
+  actif?: boolean;
+  nature?: NatureDepense;
   envoi: EtatEnvoi;
 }
 
@@ -183,7 +263,7 @@ export interface CategorieEnFile {
 export function fusionnerCategories(
   tirees: Omit<CategorieFusionnee, "envoi">[],
   creations: CategorieEnFile[],
-  modifications: Map<string, CategorieEnFile>
+  modifications: Map<string, ModificationEnFile>
 ): CategorieFusionnee[] {
   const connues = new Set(tirees.map((t) => t.id));
   const base: CategorieFusionnee[] = [
@@ -191,7 +271,9 @@ export function fusionnerCategories(
     // Une création dont la ligne est DÉJÀ descendue n'est pas reprise : la
     // table fait foi, sinon la rubrique se compterait deux fois le temps que
     // le journal se vide.
-    ...creations.filter((c) => !connues.has(c.id)),
+    ...creations
+      .filter((c) => !connues.has(c.id))
+      .map(({ nature, ...c }) => ({ ...c, nature: nature ?? null, natureProposee: null })),
   ];
 
   return base
@@ -200,10 +282,16 @@ export function fusionnerCategories(
       if (!m) return c;
       return {
         id: c.id,
-        nom: m.nom,
-        couleur: m.couleur,
-        description: m.description,
-        actif: m.actif,
+        // Seuls les champs que le corps PORTE se superposent : un absent garde
+        // la valeur de la fiche, comme `partial=True` au serveur.
+        nom: m.nom !== undefined ? m.nom : c.nom,
+        couleur: m.couleur !== undefined ? m.couleur : c.couleur,
+        description: m.description !== undefined ? m.description : c.description,
+        actif: m.actif !== undefined ? m.actif : c.actif,
+        // Une nature ÉCRITE tranche la proposition ; une modification qui ne la
+        // porte pas (un renommage) laisse la question ouverte, comme au serveur.
+        nature: m.nature !== undefined ? m.nature : c.nature,
+        natureProposee: m.nature !== undefined ? null : c.natureProposee,
         // Le pire l'emporte : une création en attente sous une modification
         // bloquée reste bloquée, et l'écran doit nommer ce qui débloque.
         envoi: c.envoi === "bloque" ? c.envoi : m.envoi,

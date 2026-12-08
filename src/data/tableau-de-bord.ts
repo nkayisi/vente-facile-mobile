@@ -18,10 +18,28 @@ import {
   payments,
   products,
   saleItems,
+  saleReturnItems,
+  saleReturns,
   sales,
   stocks,
   units,
 } from "@/db/schema";
+import { enAttenteParType } from "@/sync";
+import {
+  STATUTS_VENDUS,
+  brut,
+  caHtEnCentimes,
+  centimes,
+  coutEnCentimes,
+  detailDesRetours,
+  estVendue,
+  retoursDeLaFenetre,
+  sansCout,
+  tauxDUneLigne,
+  type LigneChiffree,
+  type Retours,
+  type VenteChiffree,
+} from "@/features/tableau-de-bord/benefice";
 import { ventesEnAttenteDetaillees } from "@/features/ventes/attente";
 import {
   fusionnerVentesEnFile,
@@ -176,41 +194,131 @@ async function ventesEnFile(
   return fusionnerVentesEnFile({ ventes: attente, dejaTirees, facteurs, couts });
 }
 
-/** La forme d'une vente, qu'elle vienne du tirage ou du journal. */
-interface VenteTiree {
-  id: string;
-  total: string | null;
-  exchangeRate: string | null;
-  saleDate: Date | null;
-  status: string | null;
-  isDeleted: boolean | null;
-}
-
-/** Une ligne, qu'elle vienne du tirage ou du journal. Coût DÉJÀ multiplié. */
-interface LigneRetenue {
-  saleId: string;
-  quantite: number;
-  cout: number;
-}
-
 export interface CarteReleve {
-  /** Chiffre d'affaires de la période, EN DEVISE PRINCIPALE. */
+  /** Chiffre d'affaires de la période, FACTURÉ (taxe comprise), EN DEVISE PRINCIPALE. */
   ventes: number;
   variationVentes: number;
   clients: number;
   nouveauxClients: number;
   unitesVendues: number;
   variationUnites: number;
-  /** Bénéfice brut, en devise principale lui aussi. */
+  /**
+   * Bénéfice BRUT, en devise principale : CA hors taxe après retours, moins le
+   * coût des articles vendus. Une dépense ne le touche jamais.
+   */
   benefice: number;
-  /** Marge en pourcentage, ou `null` quand il n'y a rien à rapporter. */
+  /** Marge brute en pourcentage du CA HT, ou `null` quand il n'y a rien à rapporter. */
   marge: number | null;
+  /** Lignes vendues sans aucun prix d'achat : le brut les compte à coût nul. */
+  lignesSansCout: number;
+  /** Retours approuvés dans la période, retirés du brut. */
+  retours: number;
 }
+
+const quantiteDe = (l: LigneChiffree): number => {
+  const n = Number(l.quantity);
+  return Number.isFinite(n) ? n : 0;
+};
 
 /** Recopie de `calc_variation` du serveur : sans précédent, 100 % ou 0. */
 function variation(courant: number, precedent: number): number {
   if (!precedent) return courant ? 100 : 0;
   return Math.round(((courant - precedent) / precedent) * 1000) / 10;
+}
+
+/** Une ligne de vente tirée, avec le prix d'achat du catalogue en repli. */
+async function lignesDesVentes(
+  conditions: Parameters<typeof and>
+): Promise<LigneChiffree[]> {
+  return db
+    .select({
+      id: saleItems.id,
+      saleId: saleItems.saleId,
+      productId: saleItems.productId,
+      quantity: saleItems.quantity,
+      subtotal: saleItems.subtotal,
+      discountAmount: saleItems.discountAmount,
+      priceCurrency: saleItems.priceCurrency,
+      priceExchangeRate: saleItems.priceExchangeRate,
+      costPrice: saleItems.costPrice,
+      coutCatalogue: products.costPrice,
+    })
+    .from(saleItems)
+    .innerJoin(sales, eq(sales.id, saleItems.saleId))
+    .leftJoin(products, eq(products.id, saleItems.productId))
+    .where(and(...conditions));
+}
+
+/**
+ * Les retours qui retirent leur part du brut de la période.
+ *
+ * Le retour suit le périmètre de sa VENTE D'ORIGINE, comme au serveur
+ * (`original_sale__in=borner_ventes(...)`) : la vente doit être une vente
+ * émise de ce périmètre, quelle que soit sa date.
+ *
+ * ⚠ Les approbations BLOQUÉES en sont, comme les ventes bloquées : le geste a
+ * été fait au comptoir, la marchandise est revenue et l'argent est sorti.
+ */
+async function retoursDeLaPeriode(
+  ventesDuPerimetre: ReadonlyMap<string, VenteChiffree>,
+  debut: Date,
+  fin: Date
+): Promise<Retours> {
+  const tires = (
+    await db
+      .select({
+        id: saleReturns.id,
+        status: saleReturns.status,
+        isDeleted: saleReturns.isDeleted,
+        approvedAt: saleReturns.approvedAt,
+        returnDate: saleReturns.returnDate,
+        originalSaleId: saleReturns.originalSaleId,
+      })
+      .from(saleReturns)
+      // Seuls un retour approuvé, ou un brouillon dont l'approbation attend dans
+      // le journal, retirent leur part : le reste de la table n'a rien à faire
+      // ici, et cette lecture se refait à chaque tirage.
+      .where(
+        and(
+          inArray(saleReturns.status, ["completed", "draft"]),
+          eq(saleReturns.isDeleted, false)
+        )
+      )
+  ).filter((r) => ventesDuPerimetre.has(r.originalSaleId));
+
+  const enFile = (
+    await enAttenteParType<{ sale_return?: string }>("sale_return.approve", {
+      avecBloquees: true,
+    })
+  )
+    .filter((o) => typeof o.payload.sale_return === "string")
+    .map((o) => ({ retourId: o.payload.sale_return as string, occurredAt: o.occurredAt }));
+
+  const retenus = retoursDeLaFenetre(tires, enFile, debut, fin);
+  if (retenus.length === 0) return { caHt: 0, coutRemis: 0, nombre: 0 };
+
+  const rendues = await db
+    .select({
+      retourId: saleReturnItems.saleReturnId,
+      ligneOrigineId: saleReturnItems.originalItemId,
+      quantite: saleReturnItems.quantity,
+      remiseEnRayon: saleReturnItems.restock,
+    })
+    .from(saleReturnItems)
+    .where(inArray(saleReturnItems.saleReturnId, retenus.map((r) => r.id)));
+
+  const idsOrigine = [...new Set(retenus.map((r) => r.originalSaleId))];
+  const lignesParVente = new Map<string, LigneChiffree[]>();
+  for (const l of await lignesDesVentes([inArray(saleItems.saleId, idsOrigine)])) {
+    const liste = lignesParVente.get(l.saleId) ?? [];
+    liste.push(l);
+    lignesParVente.set(l.saleId, liste);
+  }
+  return detailDesRetours(
+    rendues.map((r) => ({ ...r, remiseEnRayon: !!r.remiseEnRayon })),
+    ventesDuPerimetre,
+    lignesParVente
+  );
 }
 
 export async function relevesTableauDeBord(
@@ -220,106 +328,117 @@ export async function relevesTableauDeBord(
 ): Promise<CarteReleve> {
   const { debut, fin, debutPrecedent, finPrecedent } = bornes(p);
 
-  // SEULES LES VENTES TERMINEES COMPTENT, et non supprimées. Le serveur filtre
-  // `status='completed', is_deleted=False`. Compter un brouillon ou une vente
-  // annulée dans le chiffre d'affaires serait une contrevérité, d'autant plus
-  // trompeuse qu'elle a l'air exacte.
+  // ┌──────────────────────────────────────────────────────────────────────────┐
+  // │ TOUTE VENTE ÉMISE COMPTE, CRÉDIT COMPRIS.                               │
+  // │                                                                          │
+  // │ Le tableau de bord ne comptait que les ventes RÉGLÉES : une vente à      │
+  // │ crédit n'entrait ni dans le chiffre d'affaires ni dans le bénéfice, et   │
+  // │ les Rapports, eux, la comptaient. Le même mot désignait deux chiffres.   │
+  // │ `STATUTS_VENDUS` est la liste du serveur (`apps/reports/benefice.py`).   │
+  // └──────────────────────────────────────────────────────────────────────────┘
   const toutes = await db
     .select({
       id: sales.id,
       total: sales.total,
+      subtotal: sales.subtotal,
+      discountAmount: sales.discountAmount,
+      currency: sales.currency,
       exchangeRate: sales.exchangeRate,
       saleDate: sales.saleDate,
       status: sales.status,
       isDeleted: sales.isDeleted,
     })
     .from(sales)
-    // ⚠ CETTE LECTURE N'AVAIT AUCUN `.where()` : elle chargeait toute la table
-    // pour filtrer en JavaScript. Le périmètre la force à devenir une vraie
-    // requête, et c'est un gain que le filtre rend obligatoire.
     .where(and(...conditionsDePerimetre(perimetre)));
-
-  const enFile = await ventesEnFile(perimetre, file);
-  const duJournal: VenteTiree[] = enFile.ventes.map((v) => ({
-    id: v.id,
-    // Le total est DÉJÀ en principale : le taux a été appliqué par le module de
-    // fusion, qui seul sait si le ticket était rangé en principale (version 1)
-    // ou en devise de facture (version 2). Le repasser par `enPrincipale`
-    // le convertirait une seconde fois.
-    total: v.totalPrincipal === null ? null : String(v.totalPrincipal),
-    exchangeRate: "1",
-    saleDate: v.date,
-    status: v.status,
-    isDeleted: false,
-  }));
-  const retenues = [...toutes, ...duJournal].filter(
-    (v) => v.status === "completed" && !v.isDeleted && v.saleDate
-  );
-  const dansPeriode = retenues.filter((v) => v.saleDate! >= debut && v.saleDate! < fin);
-  const avant = retenues.filter(
+  const vendues = toutes.filter((v) => estVendue(v.status, v.isDeleted) && v.saleDate);
+  const dansPeriode = vendues.filter((v) => v.saleDate! >= debut && v.saleDate! < fin);
+  const avant = vendues.filter(
     (v) => v.saleDate! >= debutPrecedent && v.saleDate! < finPrecedent
   );
 
+  const enFile = await ventesEnFile(perimetre, file);
+  const fileVendues = enFile.ventes.filter((v) => estVendue(v.status) && v.date);
+  const filePeriode = fileVendues.filter((v) => v.date! >= debut && v.date! < fin);
+  const fileAvant = fileVendues.filter(
+    (v) => v.date! >= debutPrecedent && v.date! < finPrecedent
+  );
+
+  // La carte « Ventes » reste le FACTURÉ, taxe comprise, comme au serveur.
+  // Une vente du journal au ticket introuvable n'y entre pour rien : `null` se
+  // lit inconnu, jamais zéro.
+  const facture = (tirees: typeof vendues, deFile: typeof fileVendues): number =>
+    tirees.reduce((s, v) => s + enPrincipale(v), 0) +
+    deFile.reduce((s, v) => s + (v.totalPrincipal ?? 0), 0);
+  const totalPeriode = facture(dansPeriode, filePeriode);
+  const totalAvant = facture(avant, fileAvant);
+
+  // Les lignes des deux fenêtres, en une lecture bornée par SQL : charger toute
+  // la table pour filtrer en JavaScript coûtait une ligne par article vendu
+  // depuis l'ouverture de la boutique.
+  const lignes = await lignesDesVentes([
+    inArray(sales.status, [...STATUTS_VENDUS]),
+    eq(sales.isDeleted, false),
+    gte(sales.saleDate, debutPrecedent),
+    lt(sales.saleDate, fin),
+    ...conditionsDePerimetre(perimetre),
+  ]);
   const idsPeriode = new Set(dansPeriode.map((v) => v.id));
   const idsAvant = new Set(avant.map((v) => v.id));
-  // ┌────────────────────────────────────────────────────────────────────────┐
-  // │ UN MONTANT INCONNU N'ENTRE NI EN RECETTE NI EN COÛT.                  │
-  // │                                                                        │
-  // │ Une vente du journal dont le ticket est introuvable a des unités       │
-  // │ CERTAINES - elles viennent du corps de l'opération - mais une recette  │
-  // │ inconnue. Compter son coût sans sa recette ferait plonger le bénéfice  │
-  // │ d'un montant que rien à l'écran n'explique, et la marge avec lui. Ses  │
-  // │ unités comptent, son argent non : c'est « null ne se lit jamais comme  │
-  // │ zéro » appliqué aux deux bouts de la soustraction.                     │
-  // └────────────────────────────────────────────────────────────────────────┘
-  const idsChiffrables = new Set(
-    dansPeriode.filter((v) => v.total !== null).map((v) => v.id)
-  );
-  const lignes: LigneRetenue[] = [
-    ...(await db
-      .select({
-        saleId: saleItems.saleId,
-        quantity: saleItems.quantity,
-        costPrice: saleItems.costPrice,
-      })
-      .from(saleItems)).map((l) => ({
-        saleId: l.saleId,
-        quantite: nb(l.quantity),
-        cout: nb(l.costPrice) * nb(l.quantity),
-      })),
-    // Les lignes du journal portent leur coût DÉJÀ multiplié par la quantité :
-    // le module de fusion le tire du catalogue local, une vente en file n'ayant
-    // aucun `cost_price` sur ses lignes - le serveur le pose à la création.
-    ...enFile.lignes.map((l) => ({
-      saleId: l.saleId,
-      quantite: l.quantite,
-      cout: l.cout,
-    })),
-  ];
 
   let unites = 0;
   let unitesAvant = 0;
-  let cout = 0;
+  let coutVentes = 0;
+  let lignesSansCout = 0;
   for (const l of lignes) {
-    const q = l.quantite;
     if (idsPeriode.has(l.saleId)) {
-      unites += q;
+      unites += quantiteDe(l);
       // ┌──────────────────────────────────────────────────────────────────┐
       // │ LE COÛT N'EST PAS CONVERTI, ET C'EST VOLONTAIRE.                 │
       // │                                                                  │
       // │ `cost_price` vient du catalogue, qui n'a pas de devise : il est  │
-      // │ DÉJÀ en principale, comme le prix d'achat que le marchand a      │
-      // │ saisi. Lui appliquer le taux d'une vente en francs le diviserait │
-      // │ par deux mille huit cents, et la marge afficherait 100 %.        │
+      // │ DÉJÀ en principale. Une ligne sans coût figé prend le prix       │
+      // │ d'achat du catalogue, comme `effective_unit_cost` du serveur.    │
       // └──────────────────────────────────────────────────────────────────┘
-      if (idsChiffrables.has(l.saleId)) cout += l.cout;
+      coutVentes += coutEnCentimes(l);
+      if (sansCout(l)) lignesSansCout += 1;
     } else if (idsAvant.has(l.saleId)) {
-      unitesAvant += q;
+      unitesAvant += quantiteDe(l);
+    }
+  }
+  const caVentes = dansPeriode.reduce((s, v) => s + caHtEnCentimes(v), 0);
+
+  // ┌──────────────────────────────────────────────────────────────────────────┐
+  // │ UN MONTANT INCONNU N'ENTRE NI EN RECETTE NI EN COÛT.                    │
+  // │                                                                          │
+  // │ Une vente du journal dont le ticket est introuvable a des unités         │
+  // │ CERTAINES - elles viennent du corps de l'opération - mais une recette    │
+  // │ inconnue. Compter son coût sans sa recette ferait plonger le bénéfice    │
+  // │ d'un montant que rien à l'écran n'explique. Ses unités comptent, son     │
+  // │ argent non.                                                              │
+  // └──────────────────────────────────────────────────────────────────────────┘
+  const fileChiffrables = new Set(
+    filePeriode.filter((v) => v.htPrincipal !== null).map((v) => v.id)
+  );
+  const idsFilePeriode = new Set(filePeriode.map((v) => v.id));
+  const idsFileAvant = new Set(fileAvant.map((v) => v.id));
+  const caFile = filePeriode.reduce((s, v) => s + centimes(v.htPrincipal ?? 0), 0);
+  for (const l of enFile.lignes) {
+    if (idsFilePeriode.has(l.saleId)) {
+      unites += l.quantite;
+      if (fileChiffrables.has(l.saleId)) {
+        // Le coût du journal vient du catalogue local, DÉJÀ multiplié par la
+        // quantité : une vente en file n'a pas encore de coût figé.
+        coutVentes += centimes(l.cout);
+        if (l.quantite > 0 && l.cout <= 0) lignesSansCout += 1;
+      }
+    } else if (idsFileAvant.has(l.saleId)) {
+      unitesAvant += l.quantite;
     }
   }
 
-  const totalPeriode = dansPeriode.reduce((s, v) => s + enPrincipale(v), 0);
-  const totalAvant = avant.reduce((s, v) => s + enPrincipale(v), 0);
+  const ventesChiffrees = new Map<string, VenteChiffree>(vendues.map((v) => [v.id, v]));
+  const retours = await retoursDeLaPeriode(ventesChiffrees, debut, fin);
+  const b = brut(caVentes + caFile, coutVentes, retours);
 
   const tousClients = await db
     .select({ id: customers.id, createdAt: customers.createdAt })
@@ -328,8 +447,6 @@ export async function relevesTableauDeBord(
     (c) => c.createdAt && c.createdAt >= debut && c.createdAt < fin
   );
 
-  const benefice = totalPeriode - cout;
-
   return {
     ventes: totalPeriode,
     variationVentes: variation(totalPeriode, totalAvant),
@@ -337,10 +454,12 @@ export async function relevesTableauDeBord(
     nouveauxClients: nouveaux.length,
     unitesVendues: unites,
     variationUnites: variation(unites, unitesAvant),
-    benefice,
-    // La marge est un RAPPORT : sans chiffre d'affaires, elle ne se rattache à
+    benefice: b.brut,
+    // La marge est un RAPPORT au CA HT net : sans lui, elle ne se rattache à
     // rien et un « 0 % » se lirait comme une vente à perte.
-    marge: totalPeriode > 0 ? (benefice / totalPeriode) * 100 : null,
+    marge: b.marge,
+    lignesSansCout,
+    retours: retours.nombre,
   };
 }
 
@@ -417,7 +536,7 @@ export async function graphesTableauDeBord(
 ): Promise<GraphesTableauDeBord> {
   const { debut, fin } = bornes(p);
   const dansLaPeriode = and(
-    eq(sales.status, "completed"),
+    inArray(sales.status, [...STATUTS_VENDUS]),
     eq(sales.isDeleted, false),
     gte(sales.saleDate, debut),
     lt(sales.saleDate, fin),
@@ -438,10 +557,7 @@ export async function graphesTableauDeBord(
       .from(sales)
       .where(dansLaPeriode)),
     ...enFile.ventes
-      .filter(
-        (v) =>
-          v.status === "completed" && v.date && v.date >= debut && v.date < fin
-      )
+      .filter((v) => estVendue(v.status) && v.date && v.date >= debut && v.date < fin)
       .map((v) => ({
         // Déjà en principale, d'où le taux neutre : voir `duJournal` plus haut.
         total: v.totalPrincipal === null ? null : String(v.totalPrincipal),
@@ -506,7 +622,7 @@ export async function graphesTableauDeBord(
   }
   const ventesRetenues = new Set(
     enFile.ventes
-      .filter((v) => v.status === "completed" && v.date && v.date >= debut && v.date < fin)
+      .filter((v) => estVendue(v.status) && v.date && v.date >= debut && v.date < fin)
       .map((v) => v.id)
   );
   const reglementsEnFile = enFile.reglements
@@ -617,6 +733,9 @@ export async function topProduits(
       packageQuantity: saleItems.packageQuantity,
       packagingFactor: saleItems.packagingFactor,
       total: saleItems.total,
+      deviseLigne: saleItems.priceCurrency,
+      tauxLigne: saleItems.priceExchangeRate,
+      deviseVente: sales.currency,
       tauxVente: sales.exchangeRate,
     })
     .from(saleItems)
@@ -627,7 +746,7 @@ export async function topProduits(
     .leftJoin(uniteContenant, eq(uniteContenant.id, products.packagingUnitId))
     .where(
       and(
-        eq(sales.status, "completed"),
+        inArray(sales.status, [...STATUTS_VENDUS]),
         eq(sales.isDeleted, false),
         gte(sales.saleDate, debut),
         lt(sales.saleDate, fin),
@@ -662,7 +781,9 @@ export async function topProduits(
       contenants: nb(l.packageQuantity),
       facteurLigne: l.packagingFactor ?? null,
       total: nb(l.total),
-      tauxVente: nb(l.tauxVente),
+      // Le taux de la LIGNE, comme `taux_de_ligne_expr` du serveur : une ligne
+      // annoncée dans une autre devise que sa facture porte le sien.
+      tauxVente: tauxDUneLigne(l.deviseLigne, l.tauxLigne, l.deviseVente, l.tauxVente),
     };
   });
 
@@ -681,9 +802,7 @@ export async function topProduits(
   const enFile = await ventesEnFile(perimetre, file);
   const idsRetenus = new Set(
     enFile.ventes
-      .filter(
-        (v) => v.status === "completed" && v.date && v.date >= debut && v.date < fin
-      )
+      .filter((v) => estVendue(v.status) && v.date && v.date >= debut && v.date < fin)
       .map((v) => v.id)
   );
   const lignesEnFile = enFile.lignes.filter(

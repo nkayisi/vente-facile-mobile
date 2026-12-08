@@ -5,10 +5,12 @@ import {
   COULEUR_DEFAUT,
   corpsCategorie,
   corpsModificationCategorie,
+  corpsTrancheNature,
   couleurValide,
   fusionnerCategories,
   palette,
   type CategorieEnFile,
+  type ModificationEnFile,
 } from "./categorie";
 
 describe("la palette", () => {
@@ -119,7 +121,9 @@ describe("parité avec le serializer du serveur", () => {
           ? "IncomeCategoryCreateSerializer"
           : "ExpenseCategoryCreateSerializer"
       );
-      const envoye = Object.keys(corpsCategorie({ genre, nom: "X" }));
+      // Avec une nature : c'est la clé la plus récente, et celle qu'un
+      // serializer oublierait le plus facilement.
+      const envoye = Object.keys(corpsCategorie({ genre, nom: "X", nature: "goods_purchase" }));
       const refusees = envoye.filter((k) => !accepte.includes(k));
       expect(refusees).toEqual([]);
     }
@@ -154,9 +158,63 @@ describe("le corps d'une modification", () => {
   });
 });
 
+describe("la nature d'une catégorie de dépense", () => {
+  it("une création porte la nature choisie", () => {
+    expect(
+      corpsCategorie({ genre: "depense", nom: "Marchandises", nature: "goods_purchase" }).nature
+    ).toBe("goods_purchase");
+  });
+
+  it("une recette ne porte JAMAIS de nature : le serveur n'en a pas pour elle", () => {
+    expect(
+      Object.keys(corpsCategorie({ genre: "recette", nom: "Apport", nature: "equipment" }))
+    ).not.toContain("nature");
+  });
+
+  it("UN RENOMMAGE NE PORTE PAS LA NATURE : la proposition du serveur reste ouverte", () => {
+    const corps = corpsModificationCategorie(
+      "abc",
+      { genre: "depense", nom: "Achats du marché", nature: "charge" },
+      "charge"
+    );
+    expect(Object.keys(corps)).not.toContain("nature");
+  });
+
+  it("une nature CHANGÉE part, et elle seule tranche", () => {
+    const corps = corpsModificationCategorie(
+      "abc",
+      { genre: "depense", nom: "Achats", nature: "goods_purchase" },
+      "charge"
+    );
+    expect(corps.nature).toBe("goods_purchase");
+  });
+
+  it("une nature absente de la fiche vaut charge : garder charge n'envoie rien", () => {
+    const corps = corpsModificationCategorie(
+      "abc",
+      { genre: "depense", nom: "Loyer", nature: "charge" },
+      null
+    );
+    expect(Object.keys(corps)).not.toContain("nature");
+  });
+
+  it("TRANCHER envoie toujours la nature, même « charge » inchangée", () => {
+    expect(corpsTrancheNature("a", "charge").nature).toBe("charge");
+    expect(corpsTrancheNature("a", "goods_purchase").nature).toBe("goods_purchase");
+  });
+
+  it("TRANCHER N'ENVOIE QUE LA NATURE", () => {
+    // Le corps portait le nom, la couleur et l'état de la copie LOCALE : une
+    // rubrique renommée au back-office, pas encore redescendue, reprenait son
+    // ancien nom au serveur. Le back-office n'envoie lui aussi que la nature.
+    expect(corpsTrancheNature("a", "equipment")).toEqual({ id: "a", nature: "equipment" });
+  });
+});
+
 describe("la fusion du journal", () => {
   const tiree = (id: string, nom: string, actif = true) => ({
     id, nom, couleur: "#111111", description: "", actif,
+    nature: null, natureProposee: null,
   });
   const enFile = (
     id: string,
@@ -236,5 +294,59 @@ describe("la fusion du journal", () => {
       new Map()
     );
     expect(r.map((c) => c.nom)).toEqual(["Ananas", "Melon", "Zèbre"]);
+  });
+
+  it("UNE NATURE ÉCRITE EN FILE TRANCHE LA PROPOSITION", () => {
+    const r = fusionnerCategories(
+      [{ ...tiree("a", "Achats"), nature: "charge", natureProposee: "goods_purchase" }],
+      [],
+      new Map([["a", enFile("a", "Achats", { nature: "goods_purchase" })]])
+    );
+    expect(r[0].nature).toBe("goods_purchase");
+    expect(r[0].natureProposee).toBeNull();
+  });
+
+  it("un renommage en file laisse la proposition ouverte", () => {
+    const r = fusionnerCategories(
+      [{ ...tiree("a", "Achats"), nature: "charge", natureProposee: "goods_purchase" }],
+      [],
+      new Map([["a", enFile("a", "Achats du marché")]])
+    );
+    expect(r[0].nature).toBe("charge");
+    expect(r[0].natureProposee).toBe("goods_purchase");
+  });
+
+  it("une création en file garde sa nature, sans proposition", () => {
+    const r = fusionnerCategories(
+      [],
+      [enFile("n1", "Matériel", { nature: "equipment" })],
+      new Map()
+    );
+    expect(r[0].nature).toBe("equipment");
+    expect(r[0].natureProposee).toBeNull();
+  });
+
+  it("UNE NATURE TRANCHÉE SEULE GARDE NOM, COULEUR, DESCRIPTION ET ÉTAT", () => {
+    // Le corps ne porte que `{id, nature}` : un champ absent ne se lit pas
+    // comme vide, ni comme « actif » par défaut.
+    const seule: ModificationEnFile = { id: "a", nature: "goods_purchase", envoi: "en_attente" };
+    const r = fusionnerCategories(
+      [{
+        ...tiree("a", "Achats", false), description: "Marché",
+        nature: "charge", natureProposee: "goods_purchase",
+      }],
+      [],
+      new Map([["a", seule]])
+    );
+    expect(r[0]).toMatchObject({
+      nom: "Achats", couleur: "#111111", description: "Marché", actif: false,
+      nature: "goods_purchase", natureProposee: null, envoi: "en_attente",
+    });
+  });
+
+  it("une nature tranchée sur une rubrique créée au comptoir", () => {
+    const seule: ModificationEnFile = { id: "n1", nature: "equipment", envoi: "en_attente" };
+    const r = fusionnerCategories([], [enFile("n1", "Groupe électrogène")], new Map([["n1", seule]]));
+    expect(r[0]).toMatchObject({ nom: "Groupe électrogène", nature: "equipment" });
   });
 });

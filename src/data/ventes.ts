@@ -18,6 +18,7 @@ import { depuisQuand, type Periode } from "./periodes";
 import { compteursDeSessions, compteursVides } from "./sessions";
 import { deviseOuPrincipale } from "./devise-principale";
 import { referencesDejaTirees } from "./deja-tirees";
+import { estVendue } from "@/features/tableau-de-bord/benefice";
 import { conditionEntrepot } from "@/data/perimetre-sql";
 import { retientEntrepot, type FiltrePerimetre } from "@/features/perimetre/filtre-perimetre";
 
@@ -218,7 +219,18 @@ export async function relevesVentes(perimetre: FiltrePerimetre): Promise<Releves
   // n'a pas été retrouvé porte un montant INCONNU : elle compte comme
   // transaction, jamais dans une somme d'argent - un zéro inventé fausserait
   // la journée sans rien signaler.
-  const chiffrees = ventesDuJour.filter(
+  //
+  // ┌────────────────────────────────────────────────────────────────────────┐
+  // │ SEULE UNE VENTE ÉMISE COMPTE (`estVendue`), CRÉDIT COMPRIS.            │
+  // │                                                                        │
+  // │ Le hub additionnait tous les statuts : une vente ANNULÉE gonflait      │
+  // │ « Ventes du jour » et le panier moyen. Le serveur (`/sales/stats/`),   │
+  // │ le tableau de bord et les rapports comptent `STATUTS_VENDUS` : la      │
+  // │ même journée ne sort plus à deux chiffres. La LISTE, elle, garde       │
+  // │ toutes les ventes, chacune avec sa pastille.                           │
+  // └────────────────────────────────────────────────────────────────────────┘
+  const vendues = ventesDuJour.filter((v) => estVendue(v.statut));
+  const chiffrees = vendues.filter(
     (v) => v.devise !== "" && !sansMontant.has(v.id)
   );
   const somme = (choisir: (v: VenteResume) => number) => {
@@ -233,7 +245,7 @@ export async function relevesVentes(perimetre: FiltrePerimetre): Promise<Releves
       .sort((a, b) => a.devise.localeCompare(b.devise));
   };
 
-  const n = ventesDuJour.length;
+  const n = vendues.length;
   const dues = ventesDuJour.filter((v) => v.resteAPayer > 0);
 
   return {

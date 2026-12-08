@@ -53,6 +53,7 @@ import {
 
 import { useMonnaie } from "@/data/devises";
 import { useLecture } from "@/data/live";
+import { pluriel } from "@/data/accord";
 import { FeuilleFiltresPerimetre } from "@/features/perimetre/feuille-perimetre";
 import {
   afficheFiltresDePerimetre,
@@ -111,9 +112,14 @@ const PERIODES: Periode[] = ["day", "week", "month", "year"];
 // │ TIRAGE : le caissier encaisse, revient à l'accueil, et son chiffre du    │
 // │ jour n'a pas bougé - le défaut qu'on vient de refermer, par l'autre bout.│
 // └──────────────────────────────────────────────────────────────────────────┘
+// Les retours en sont depuis que le bénéfice brut les retire, et le catalogue
+// aussi : une ligne sans coût figé prend le prix d'achat de la fiche.
 const TABLES_RELEVES = [
   "sales",
   "sale_items",
+  "sale_returns",
+  "sale_return_items",
+  "products",
   "customers",
   "outbox_operations",
   "print_jobs",
@@ -545,11 +551,24 @@ export default function TableauDeBord() {
           fond="bg-chart-2/15"
           jeton="chart2"
           pied={
-            // La marge est un RAPPORT : sans chiffre d'affaires elle ne se
-            // rattache à rien, et un « 0 % » se lirait comme une vente à perte.
-            r?.marge !== null && r?.marge !== undefined ? (
-              <Badge tone="primary">{`Marge : ${formatFixedFr(r.marge, 1)} %`}</Badge>
-            ) : null
+            <View className="gap-1">
+              {/* La marge est un RAPPORT : sans chiffre d'affaires elle ne se
+                  rattache à rien, et un « 0 % » se lirait comme une vente à perte. */}
+              {r?.marge !== null && r?.marge !== undefined ? (
+                <Badge tone="primary">{`Marge : ${formatFixedFr(r.marge, 1)} %`}</Badge>
+              ) : null}
+              {/* Le brut vient des ventes ; une dépense ne le touche jamais. Le
+                  dire ici évite de chercher pourquoi le loyer payé ce matin ne
+                  l'a pas fait baisser. */}
+              <Text variant="caption" className="text-muted-foreground">
+                Avant charges
+              </Text>
+              {r && r.lignesSansCout > 0 ? (
+                <Text variant="caption" className="text-warning">
+                  {`${pluriel(r.lignesSansCout, "ligne", "lignes")} sans prix d'achat`}
+                </Text>
+              ) : null}
+            </View>
           }
         >
           <StatValue value={r ? enPrincipale(r.benefice) : formatPrice(0)} />

@@ -289,12 +289,17 @@ describe("les noms de champs sont ceux du serveur", () => {
       { texte: "18,00%", ton: "warning" },
       { texte: "9,50%", ton: "destructive" },
     ]);
-    // Et les marges globales n'étaient pas rendues du tout.
-    const cartes = r.sections.find((s) => s.cle === "marges")!.cartes!;
+    // Brut et net SÉPARÉS, et les charges que le net retire, entre les deux.
+    const cartes = r.sections.find((s) => s.cle === "benefice")!.cartes!;
     expect(cartes.map((c) => c.label)).toEqual([
-      "CA (HT net)", "Coût des marchandises", "Bénéfice brut", "Bénéfice net",
+      "Chiffre d'affaires HT",
+      "Coût des articles vendus",
+      "Bénéfice brut",
+      "Charges payées",
+      "Bénéfice net",
     ]);
-    expect(cartes[2].detail).toBe("Marge: 32,17%");
+    expect(cartes[2].detail).toBe("Marge : 32,17 %");
+    expect(cartes[4].detail).toBe("Marge : 32,17 %");
   });
 
   it("une ligne de stock porte `stock_display`, et son statut est un badge", async () => {
@@ -471,5 +476,94 @@ describe("le périmètre part entier, « Tous » compris", () => {
     expect(url.searchParams.get("all_users")).toBeNull();
     expect(url.searchParams.getAll("group_by")).toEqual(["hour"]);
     expect(url.searchParams.get("warehouse")).toBe("w-1");
+  });
+});
+
+describe("l'onglet Bénéfices : brut et net séparés", () => {
+  const MARGES = {
+    total_revenue: "135.00",
+    total_cost: "30.00",
+    gross_profit: "105.00",
+    gross_margin_percentage: "77.78",
+  };
+
+  it("UN NET NON CALCULÉ SE DIT, IL NE S'ÉCRIT PAS ZÉRO", async () => {
+    repondre({
+      profit_margins: {
+        ...MARGES,
+        net_profit: null,
+        total_expenses: null,
+        net_profit_unavailable_reason: "Le bénéfice net ne se calcule pas pour un vendeur.",
+      },
+      product_profits: { count: 0, results: [] },
+    });
+    const r = await chargerRapport("profits", CTX);
+    const s = r.sections.find((x) => x.cle === "benefice")!;
+    expect(s.cartes!.find((c) => c.cle === "net")!.valeur).toBe("Non calculé");
+    expect(s.cartes!.find((c) => c.cle === "charges")!.valeur).toBe("Non calculé");
+    // Aucune phrase d'explication : la carte suffit.
+    expect(s.sousTitre).toBeUndefined();
+    // Le détail des charges n'a pas de sens sans net : il n'est pas montré.
+    expect(r.sections.map((x) => x.cle)).toEqual(["benefice", "produits"]);
+  });
+
+  it("le net calculé porte le détail de ses charges et ce qui n'en est pas", async () => {
+    repondre({
+      profit_margins: {
+        ...MARGES,
+        total_expenses: "30.00",
+        net_profit: "75.00",
+        net_margin_percentage: "55.56",
+        charges_count: 2,
+        charges_by_category: [{ category_id: "k", name: "Loyer", count: 2, amount: "30.00" }],
+        hors_benefice: [{ key: "goods_purchase", label: "Achat de marchandises", count: 1, amount: "500.00" }],
+      },
+      product_profits: { count: 0, results: [] },
+    });
+    const r = await chargerRapport("profits", CTX);
+    const charges = r.sections.find((x) => x.cle === "charges")!.tableau!;
+    expect(charges.lignes[0].cellules.map((c) => c.texte)).toEqual(["Loyer", "2", "30 USD"]);
+    const hors = r.sections.find((x) => x.cle === "hors")!.tableau!;
+    expect(hors.lignes[0].cellules[0].texte).toBe("Achat de marchandises");
+    const cartes = r.sections.find((x) => x.cle === "benefice")!.cartes!;
+    expect(cartes.find((c) => c.cle === "charges")!.detail).toBe("2 sorties de caisse");
+  });
+
+  it("les retours et les lignes sans prix d'achat sont des DÉTAILS de carte, pas des phrases", async () => {
+    repondre({
+      profit_margins: {
+        ...MARGES,
+        net_profit: "75.00",
+        total_expenses: "30.00",
+        returns_count: 1,
+        returns_revenue: "45.00",
+        lines_without_cost: 2,
+      },
+      product_profits: { count: 0, results: [] },
+    });
+    const r = await chargerRapport("profits", CTX);
+    const cartes = r.sections.find((x) => x.cle === "benefice")!.cartes!;
+    expect(cartes.find((c) => c.cle === "ca")!.detail).toBe("Retours : -45 USD");
+    const cout = cartes.find((c) => c.cle === "cout")!;
+    expect(cout.detail).toBe("2 lignes sans prix d'achat");
+    expect(cout.tonDetail).toBe("warning");
+  });
+
+  it("une marge produit inconnue est un tiret, pas un badge à zéro", async () => {
+    repondre({
+      profit_margins: MARGES,
+      product_profits: {
+        count: 1,
+        results: [
+          { product_id: "a", product_name: "Rendu", profit: "-5", total_revenue: "0",
+            total_cost: "5", margin_percentage: null, quantity_returned: "2" },
+        ],
+      },
+    });
+    const r = await chargerRapport("profits", CTX);
+    const ligne = r.sections.find((x) => x.cle === "produits")!.tableau!.lignes[0];
+    expect(ligne.cellules[5]).toEqual({ texte: "-" });
+    expect(ligne.cellules[4].ton).toBe("destructive");
+    expect(ligne.cellules[1].sous).toBe("dont 2 rendus");
   });
 });

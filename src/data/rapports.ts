@@ -18,6 +18,12 @@
  */
 import { api } from "@/api/client";
 import { formatFixedFr, formatNumberFr, formatQuantity } from "@vente-facile/core";
+import { accord, pluriel } from "@/data/accord";
+import {
+  etatDuNet,
+  margeBrute,
+  type MargesLues,
+} from "@/features/rapports/lecture-benefice";
 
 import {
   parametresDePerimetre,
@@ -299,6 +305,8 @@ export interface CelluleTableau {
   badge?: { texte: string; ton: TonStatut };
   /** Pastille de rang, colonne « # ». */
   rang?: number;
+  /** Couleur du texte : un bénéfice négatif s'écrit en rouge, comme au web. */
+  ton?: TonStatut;
 }
 
 export interface ColonneRapport {
@@ -360,6 +368,8 @@ export interface CarteRapport {
   /** Ligne d'appoint : « 18 ventes », « Marge : 32,2 % ». */
   detail?: string | null;
   ton?: TonStatut;
+  /** Le ton de la ligne d'appoint, quand elle signale ce qui fausse le chiffre. */
+  tonDetail?: TonStatut;
 }
 
 /**
@@ -1038,73 +1048,190 @@ export async function chargerRapport(
     // ──────────────────────────────────────────────────────────────── BÉNÉFICES
     case "profits": {
       const [marges, produits] = await Promise.all([
-        lire<Record<string, unknown>>("profit_margins"),
+        lire<MargesLues & Record<string, unknown>>("profit_margins"),
         lire<unknown>(CHEMINS_STATISTIQUES.profits, { page: "produits" }),
       ]);
+      // ┌──────────────────────────────────────────────────────────────────────┐
+      // │ BRUT ET NET SÉPARÉS, ET CE QUI LES FAIT.                             │
+      // │                                                                      │
+      // │ Le marchand lisait « Bénéfice net » baisser à chaque dépense, achat  │
+      // │ de marchandises compris, et aucun écran ne disait ce qui avait été   │
+      // │ retiré. Le net porte maintenant le DÉTAIL de ses charges, et ce qui  │
+      // │ n'en est pas se voit à part. La lecture est celle du back-office     │
+      // │ (`features/rapports/lecture-benefice.ts`, mêmes cas).                │
+      // └──────────────────────────────────────────────────────────────────────┘
+      const net = etatDuNet(marges);
+      const brutPeriode = nb(marges.gross_profit);
+      const margeB = margeBrute(marges);
+      const charges = listeDe(marges.charges_by_category);
+      const hors = listeDe(marges.hors_benefice);
+      const nbCharges = nb(marges.charges_count);
+      const retours = nb(marges.returns_revenue);
+      const sansCout = nb(marges.lines_without_cost);
 
-      return {
-        sections: [
+      const sections: SectionRapport[] = [
+        {
+          cle: "benefice",
+          titre: "Bénéfice de la période",
+          cartes: [
+            {
+              cle: "ca",
+              label: "Chiffre d'affaires HT",
+              valeur: m(marges.total_revenue),
+              detail: retours > 0 ? `Retours : -${m(retours)}` : null,
+            },
+            {
+              cle: "cout",
+              label: "Coût des articles vendus",
+              valeur: m(marges.total_cost),
+              detail:
+                sansCout > 0
+                  ? pluriel(sansCout, "ligne sans prix d'achat", "lignes sans prix d'achat")
+                  : null,
+              tonDetail: sansCout > 0 ? "warning" : undefined,
+            },
+            {
+              cle: "brut",
+              label: "Bénéfice brut",
+              valeur: m(brutPeriode),
+              detail: margeB === null ? null : `Marge : ${formatFixedFr(margeB, 2)} %`,
+              ton: brutPeriode < 0 ? "destructive" : "success",
+            },
+            {
+              cle: "charges",
+              label: "Charges payées",
+              valeur: net.calcule ? m(net.charges) : "Non calculé",
+              detail: net.calcule
+                ? pluriel(nbCharges, "sortie de caisse", "sorties de caisse")
+                : null,
+              ton: net.calcule ? "destructive" : undefined,
+            },
+            {
+              cle: "net",
+              label: "Bénéfice net",
+              valeur: net.calcule ? m(net.net) : "Non calculé",
+              detail:
+                net.calcule && net.marge !== null
+                  ? `Marge : ${formatFixedFr(net.marge, 2)} %`
+                  : null,
+              ton: !net.calcule ? undefined : net.net < 0 ? "destructive" : "primary",
+            },
+          ],
+          vide: "Aucune donnée pour cette période",
+        },
+      ];
+
+      // Le détail du net ne se montre que si le net est calculé : sous un
+      // filtre utilisateur, une charge n'appartient à aucun vendeur.
+      if (net.calcule) {
+        sections.push(
           {
-            cle: "marges",
-            titre: "Marges",
-            // La phrase du back-office, mot pour mot : sans elle, personne ne
-            // sait si le bénéfice est avant ou après remises et dépenses.
-            sousTitre:
-              "Marges calculées sur le CA hors TVA, après remises (lignes et globale). Le bénéfice net déduit les dépenses enregistrées comme payées sur la période.",
-            cartes: [
-              { cle: "ca", label: "CA (HT net)", valeur: m(marges.total_revenue) },
-              { cle: "cout", label: "Coût des marchandises", valeur: m(marges.total_cost) },
-              {
-                cle: "brut",
-                label: "Bénéfice brut",
-                valeur: m(marges.gross_profit),
-                detail: `Marge: ${formatFixedFr(nb(marges.gross_margin_percentage), 2)}%`,
-                ton: "success",
-              },
-              {
-                cle: "net",
-                label: "Bénéfice net",
-                valeur: m(marges.net_profit),
-                detail: `Marge: ${formatFixedFr(nb(marges.net_margin_percentage), 2)}%`,
-                ton: "primary",
-              },
-            ],
-            vide: "Aucune donnée pour cette période",
-          },
-          {
-            cle: "produits",
-            titre: `Bénéfices par produit (${totalDe(produits)} produits)`,
+            cle: "charges",
+            titre: "Charges payées, par catégorie",
             tableau: {
               colonnes: [
-                { cle: "produit", entete: "Produit", largeur: 165 },
-                { cle: "qte", entete: "Qté vendue", largeur: 132, mesure: true },
-                { cle: "ca", entete: "CA (HT)", largeur: 112, mesure: true },
-                { cle: "cout", entete: "Coût", largeur: 112, mesure: true },
-                { cle: "benef", entete: "Bénéfice", largeur: 112, mesure: true },
-                { cle: "marge", entete: "Marge", largeur: 80, mesure: true },
+                { cle: "cat", entete: "Catégorie", largeur: 180 },
+                { cle: "nb", entete: "Sorties", largeur: 80, mesure: true },
+                { cle: "montant", entete: "Montant", largeur: 120, mesure: true },
               ],
-              lignes: listeDe(produits).map((l, i) => ({
-                cle: String(l.product_id ?? i),
+              lignes: charges.map((c, i) => ({
+                cle: String(c.category_id ?? i),
                 cellules: [
-                  {
-                    texte: String(l.product_name ?? "Produit"),
-                    sous: String(l.product_sku ?? "") || null,
-                  },
-                  cellulePackagee(l, l.quantity_display, l.quantity_sold),
-                  { texte: m(l.total_revenue) },
-                  { texte: m(l.total_cost) },
-                  { texte: m(l.profit) },
-                  { texte: "", badge: badgeMarge(nb(l.margin_percentage)) },
+                  { texte: String(c.name ?? "Catégorie") },
+                  { texte: formatNumberFr(nb(c.count), 0) },
+                  { texte: m(c.amount) },
                 ],
               })),
-              total: totalDe(produits),
-              page: page("produits"),
-              taille: TAILLE_PAGE,
+              // Une catégorie par ligne : la liste tient sur une page, et le
+              // serveur la rend entière.
+              total: charges.length,
+              page: 1,
+              taille: Math.max(charges.length, 1),
             },
-            vide: "Aucune donnée pour cette période",
+            vide: "Aucune charge payée sur la période",
           },
-        ],
-      };
+          {
+            cle: "hors",
+            titre: "Sorties qui ne réduisent pas le bénéfice",
+            tableau: {
+              colonnes: [
+                { cle: "nature", entete: "Nature", largeur: 180 },
+                { cle: "nb", entete: "Sorties", largeur: 80, mesure: true },
+                { cle: "montant", entete: "Montant", largeur: 120, mesure: true },
+              ],
+              lignes: hors.map((h, i) => ({
+                cle: String(h.key ?? i),
+                cellules: [
+                  { texte: String(h.label ?? "") },
+                  { texte: formatNumberFr(nb(h.count), 0) },
+                  { texte: m(h.amount) },
+                ],
+              })),
+              total: hors.length,
+              page: 1,
+              taille: Math.max(hors.length, 1),
+            },
+            vide: "Aucune sortie de ce genre sur la période",
+          }
+        );
+      }
+
+      sections.push({
+        cle: "produits",
+        titre: `Bénéfices par produit (${totalDe(produits)} produits)`,
+        tableau: {
+          colonnes: [
+            { cle: "produit", entete: "Produit", largeur: 165 },
+            { cle: "qte", entete: "Qté vendue", largeur: 132, mesure: true },
+            { cle: "ca", entete: "CA (HT)", largeur: 112, mesure: true },
+            { cle: "cout", entete: "Coût", largeur: 112, mesure: true },
+            { cle: "benef", entete: "Bénéfice", largeur: 112, mesure: true },
+            { cle: "marge", entete: "Marge", largeur: 80, mesure: true },
+          ],
+          lignes: listeDe(produits).map((l, i) => {
+            const rendu = nb(l.quantity_returned);
+            const qte = cellulePackagee(l, l.quantity_display, l.quantity_sold);
+            const profit = nb(l.profit);
+            return {
+              cle: String(l.product_id ?? i),
+              cellules: [
+                {
+                  texte: String(l.product_name ?? "Produit"),
+                  sous: String(l.product_sku ?? "") || null,
+                },
+                // Les retours se retirent du produit : le dire, sinon la
+                // quantité vendue paraît fausse face au bénéfice.
+                // ⚠ La sous-ligne « X au total » d'un article conditionné reste :
+                // le back-office écrit les deux.
+                rendu > 0
+                  ? {
+                      ...qte,
+                      sous: [
+                        qte.sous,
+                        `dont ${formatQuantity(rendu)} ${accord(rendu, "rendu", "rendus")}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                    }
+                  : qte,
+                { texte: m(l.total_revenue) },
+                { texte: m(l.total_cost) },
+                { texte: m(profit), ton: profit < 0 ? "destructive" : undefined },
+                // Une marge sans chiffre d'affaires n'est pas zéro : un tiret.
+                l.margin_percentage === null || l.margin_percentage === undefined
+                  ? { texte: "-" }
+                  : { texte: "", badge: badgeMarge(nb(l.margin_percentage)) },
+              ],
+            };
+          }),
+          total: totalDe(produits),
+          page: page("produits"),
+          taille: TAILLE_PAGE,
+        },
+        vide: "Aucune donnée pour cette période",
+      });
+
+      return { sections };
     }
 
     // ───────────────────────────────────────────────────────────── PAR UTILISATEUR

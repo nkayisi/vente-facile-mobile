@@ -971,7 +971,19 @@ function SectionVue({
                       <Badge tone={cell.badge.ton}>{cell.badge.texte}</Badge>
                     );
                   if (cell?.rang !== undefined) return <Rang n={cell.rang} />;
-                  return undefined;
+                  // Une cellule SANS badge dans une colonne qui en porte (une
+                  // marge inconnue s'écrit « - ») garde son texte : rendre rien
+                  // ferait lire une case vide comme une donnée manquante.
+                  return (
+                    <Text variant="bodySmall" numeric={c.mesure}>
+                      {cell?.texte ?? ""}
+                    </Text>
+                  );
+                },
+                ton: (l: (typeof t.lignes)[number]) => {
+                  const ton =
+                    l.cellules[t.colonnes.findIndex((x) => x.cle === c.cle)]?.ton;
+                  return ton ? TEXTE_TON[ton] : null;
                 },
               }))
               .map((c) => ({
@@ -1048,7 +1060,11 @@ function CarteVue({ c }: { c: CarteRapport }) {
         {c.valeur}
       </Text>
       {c.detail ? (
-        <Text variant="caption" numberOfLines={1}>
+        <Text
+          variant="caption"
+          numberOfLines={1}
+          className={c.tonDetail ? TEXTE_TON[c.tonDetail] : undefined}
+        >
           {c.detail}
         </Text>
       ) : null}

@@ -28,6 +28,7 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 import { and, desc, eq, gte, inArray, like, lte, or, sql } from "drizzle-orm";
+import { lireNature, type NatureDepense } from "@vente-facile/core";
 
 import { db } from "@/db/client";
 import { bornesLocales } from "./periode-filtre";
@@ -1050,23 +1051,45 @@ export interface CategorieCaisse {
   /** Ce que le marchand a choisi. `null` quand rien n'a été enregistré. */
   couleur: string | null;
   enFile: boolean;
+  /** Nature d'une catégorie de dépense (`null` vaut charge, ou recette). */
+  nature: NatureDepense | null;
 }
 
-async function categoriesAvecJournal(
-  table: typeof expenseCategories | typeof incomeCategories,
-  genre: GenreCategorie
-): Promise<CategorieFusionnee[]> {
+async function lignesDeCategories(genre: GenreCategorie) {
+  if (genre === "recette") {
+    return (
+      await db
+        .select({
+          id: incomeCategories.id,
+          nom: incomeCategories.name,
+          couleur: incomeCategories.color,
+          description: incomeCategories.description,
+          actif: incomeCategories.isActive,
+        })
+        .from(incomeCategories)
+        .orderBy(incomeCategories.name)
+    ).map((l) => ({ ...l, nature: null as string | null, natureProposee: null as string | null }));
+  }
+  // La NATURE d'une catégorie de dépense descend avec elle : c'est elle qui
+  // dit si la sortie réduit le bénéfice net, et le propriétaire la tranche
+  // d'ici quand le serveur en propose une autre.
+  return db
+    .select({
+      id: expenseCategories.id,
+      nom: expenseCategories.name,
+      couleur: expenseCategories.color,
+      description: expenseCategories.description,
+      actif: expenseCategories.isActive,
+      nature: expenseCategories.nature,
+      natureProposee: expenseCategories.natureProposee,
+    })
+    .from(expenseCategories)
+    .orderBy(expenseCategories.name);
+}
+
+async function categoriesAvecJournal(genre: GenreCategorie): Promise<CategorieFusionnee[]> {
   const [lignes, journal] = await Promise.all([
-    db
-      .select({
-        id: table.id,
-        nom: table.name,
-        couleur: table.color,
-        description: table.description,
-        actif: table.isActive,
-      })
-      .from(table)
-      .orderBy(table.name),
+    lignesDeCategories(genre),
     categoriesEnAttente(genre),
   ]);
 
@@ -1077,6 +1100,8 @@ async function categoriesAvecJournal(
       couleur: l.couleur ?? null,
       description: l.description ?? "",
       actif: l.actif !== false,
+      nature: lireNature(l.nature),
+      natureProposee: lireNature(l.natureProposee),
     })),
     journal.creations,
     journal.modifications
@@ -1090,11 +1115,8 @@ async function categoriesAvecJournal(
  * proposer une rubrique retirée ferait ressortir ce que le marchand a
  * justement fermé.
  */
-function categoriesActives(
-  table: typeof expenseCategories | typeof incomeCategories,
-  genre: GenreCategorie
-): Promise<CategorieCaisse[]> {
-  return categoriesAvecJournal(table, genre).then((tout) =>
+function categoriesActives(genre: GenreCategorie): Promise<CategorieCaisse[]> {
+  return categoriesAvecJournal(genre).then((tout) =>
     tout
       .filter((c) => c.actif)
       .map((c) => ({
@@ -1102,18 +1124,19 @@ function categoriesActives(
         nom: c.nom,
         couleur: c.couleur,
         enFile: c.envoi !== null,
+        nature: c.nature,
       }))
   );
 }
 
 /** Catégories de dépense, pour une sortie de caisse. */
 export function categoriesDepense() {
-  return categoriesActives(expenseCategories, "depense");
+  return categoriesActives("depense");
 }
 
 /** Catégories de recette, pour une entrée de caisse. */
 export function categoriesRecette() {
-  return categoriesActives(incomeCategories, "recette");
+  return categoriesActives("recette");
 }
 
 /**
@@ -1127,8 +1150,5 @@ export function categoriesRecette() {
 export function toutesCategoriesCaisse(
   genre: GenreCategorie
 ): Promise<CategorieFusionnee[]> {
-  return categoriesAvecJournal(
-    genre === "recette" ? incomeCategories : expenseCategories,
-    genre
-  );
+  return categoriesAvecJournal(genre);
 }

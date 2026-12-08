@@ -27,6 +27,7 @@
  */
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
+import { libelleNature } from "@vente-facile/core";
 
 import { toutesCategoriesCaisse } from "@/data/caisse";
 import { libelleEnvoi, pireEnvoi } from "@/data/envoi";
@@ -36,6 +37,7 @@ import {
   type CibleCategorie,
 } from "@/features/caisse/feuille-categorie";
 import { type CategorieFusionnee, type GenreCategorie } from "@/features/caisse/categorie";
+import { PropositionsDeNature } from "@/features/caisse/propositions-nature";
 import { BandeauEnvoi } from "@/features/sync/bandeau-envoi";
 import { useSession } from "@/session/provider";
 import {
@@ -88,6 +90,15 @@ export default function CategoriesDeCaisse() {
    */
   const peutGerer = can("cashbook.manage_categories");
 
+  // Seul qui gère les rubriques peut trancher : le bandeau ne s'adresse qu'à lui.
+  const aVerifier = useMemo(
+    () =>
+      genre === "depense" && peutGerer
+        ? (donnees ?? []).filter((c) => c.natureProposee !== null)
+        : [],
+    [donnees, genre, peutGerer]
+  );
+
   const { elements, enFile } = useMemo(() => {
     const tout = donnees ?? [];
     const etats = tout.map((c) => c.envoi).filter((e) => e !== null);
@@ -115,10 +126,26 @@ export default function CategoriesDeCaisse() {
             <Pastille couleur={c.couleur} taille={12} />
           </View>
         }
-        secondaire={c.description.trim() || null}
+        // La NATURE d'une catégorie de dépense est ce qui dit si elle réduit
+        // le bénéfice : elle se lit dans la liste, avant même d'ouvrir la fiche.
+        secondaire={
+          genre === "depense"
+            ? [
+                // La nature se tait quand le nom la dit déjà : « Achat de
+                // marchandises » sous « Achat de marchandises » ne renseigne pas.
+                libelleNature(c.nature).toLowerCase() === c.nom.trim().toLowerCase()
+                  ? ""
+                  : libelleNature(c.nature),
+                c.description.trim(),
+              ]
+                .filter(Boolean)
+                .join(" · ") || null
+            : c.description.trim() || null
+        }
         badge={
-          envoi || !c.actif ? (
+          envoi || !c.actif || c.natureProposee ? (
             <View className="flex-row gap-1">
+              {c.natureProposee ? <Badge tone="warning">À vérifier</Badge> : null}
               {/* L'ENVOI D'ABORD : il dit si le serveur connaît la ligne. */}
               {envoi ? (
                 <Badge tone={envoi.ton === "warning" ? "warning" : "neutral"}>
@@ -165,6 +192,7 @@ export default function CategoriesDeCaisse() {
               onChange={setRecherche}
               placeholder={`Rechercher ${NOM[genre].un}...`}
             />
+            <PropositionsDeNature categories={aVerifier} />
             {enFile.length > 0 ? (
               <BandeauEnvoi
                 envoi={pireEnvoi(enFile)}

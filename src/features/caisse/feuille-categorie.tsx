@@ -31,6 +31,11 @@
  */
 import { useState } from "react";
 import { View } from "react-native";
+import {
+  NATURE_CHARGE,
+  NATURES_DEPENSE,
+  type NatureDepense,
+} from "@vente-facile/core";
 
 import {
   creerCategorieCaisse,
@@ -43,8 +48,8 @@ import {
   type GenreCategorie,
 } from "@/features/caisse/categorie";
 import {
-  Button, FormField, Input, Pastille, Pressable, Sheet, Switch, Text, useToast,
-  useCibles,
+  Button, Chip, ChipRow, FormField, Input, Pastille, Pressable, Sheet, Switch, Text,
+  useToast, useCibles,
 } from "@/ui";
 
 /** Ce que la feuille ouvre : une création, ou une fiche à corriger. */
@@ -89,6 +94,8 @@ export function FeuilleCategorieCaisse({
     fiche?.couleur ?? COULEUR_DEFAUT[genre]
   );
   const [actif, setActif] = useState(fiche?.actif ?? true);
+  // `null` vaut charge : c'est le défaut de la colonne, et ce que le serveur compte.
+  const [nature, setNature] = useState<NatureDepense>(fiche?.nature ?? NATURE_CHARGE);
   const [envoi, setEnvoi] = useState(false);
 
   const propre = nom.trim();
@@ -112,9 +119,11 @@ export function FeuilleCategorieCaisse({
     if (bloque) return;
     setEnvoi(true);
     try {
-      const saisie = { genre, nom: propre, description, couleur, actif };
+      const saisie = { genre, nom: propre, description, couleur, actif, nature };
+      // La nature d'avant est passée pour que la correction ne la porte QUE si
+      // elle a changé : un renommage ne tranche pas la proposition du serveur.
       const id = fiche
-        ? await modifierCategorieCaisse(fiche.id, saisie)
+        ? await modifierCategorieCaisse(fiche.id, saisie, fiche.nature)
         : await creerCategorieCaisse(saisie);
       onEnregistre(id, propre);
       onFermer();
@@ -154,6 +163,24 @@ export function FeuilleCategorieCaisse({
           autoFocus
         />
       </FormField>
+
+      {/* La NATURE ne vaut que pour une dépense : c'est elle qui décide si la
+          sortie réduit le bénéfice net. Des puces et non une liste déroulante,
+          dont le panneau ne peut pas s'ouvrir dans cette feuille. */}
+      {genre === "depense" ? (
+        <FormField label="Nature">
+          <ChipRow>
+            {NATURES_DEPENSE.map((n) => (
+              <Chip
+                key={n.valeur}
+                label={n.libelle}
+                actif={nature === n.valeur}
+                onPress={() => setNature(n.valeur)}
+              />
+            ))}
+          </ChipRow>
+        </FormField>
+      ) : null}
 
       <FormField label="Description">
         <Input

@@ -127,6 +127,34 @@ describe("relevesVentes", () => {
     expect(releves.transactions).toBe(1);
     expect(releves.totalParDevise).toEqual([]);
   });
+
+  it("compte toute vente ÉMISE, crédit compris, jamais une annulée", async () => {
+    // Le hub additionnait tous les statuts : une annulée gonflait la journée.
+    // La règle est celle du serveur et du tableau de bord (`STATUTS_VENDUS`).
+    const tiree = (id: string, statut: string, total: string, du = "0") => ({
+      id, reference: `VT-${id}`, statut, total, amountDue: du,
+      currency: "USD", saleDate: ce_matin, client: null,
+    });
+    mockResultats.length = 0;
+    mockResultats.push(
+      [
+        tiree("r", "completed", "100"),
+        tiree("c", "pending", "50", "50"),
+        tiree("x", "cancelled", "70"),
+      ],
+      []
+    );
+
+    const releves = await relevesVentes(SANS_FILTRE);
+    expect(releves.transactions).toBe(2);
+    expect(releves.totalParDevise).toEqual([{ devise: "USD", montant: 150 }]);
+    expect(releves.panierMoyenParDevise).toEqual([{ devise: "USD", montant: 75 }]);
+    expect(releves.aEncaisserParDevise).toEqual([{ devise: "USD", montant: 50 }]);
+    // La liste, elle, garde l'annulée : elle porte sa pastille.
+    expect(releves.ventesDuJour.map((v) => v.reference).sort()).toEqual(
+      ["VT-c", "VT-r", "VT-x"]
+    );
+  });
 });
 
 describe("historiqueVentes", () => {

@@ -30,7 +30,14 @@ jest.mock("@/features/pos/numerotation", () => ({
   },
 }));
 
-import { cloturerSession, creerDepense, creerMouvementCaisse, transitionDepense } from "./actes";
+import {
+  categoriesEnAttente,
+  cloturerSession,
+  creerDepense,
+  creerMouvementCaisse,
+  transitionDepense,
+  trancherNatureCategorie,
+} from "./actes";
 
 const BASE = {
   categorie: "cat-1",
@@ -184,5 +191,46 @@ describe("la clôture attend les paiements de dépense en file", () => {
   it("sans paiement en file, la clôture ne dépend de rien", async () => {
     await cloturerSession("session-1", [{ devise: "CDF", montant: 48000 }], "");
     expect(mockOptions.get("register_session.close")).toEqual({ dependsOn: [] });
+  });
+});
+
+describe("trancher la nature d'une catégorie", () => {
+  const fiche = {
+    id: "a", nom: "Achats (copie locale)", couleur: "#111111", description: "",
+    actif: true, nature: "charge" as const, natureProposee: "goods_purchase" as const,
+    envoi: null,
+  };
+
+  it("n'envoie QUE la nature : un renommage du back-office n'est pas défait", async () => {
+    await trancherNatureCategorie(fiche, "goods_purchase");
+    expect(mockFile.get("expense_category.update")).toEqual({
+      id: "a", nature: "goods_purchase",
+    });
+  });
+});
+
+describe("les modifications de rubrique en file", () => {
+  const op = (payload: Record<string, unknown>, envoi = "en_attente") => ({
+    id: `op-${String(payload.name ?? payload.nature)}`, payload, envoi,
+  });
+
+  it("SE PLIENT dans l'ordre du journal : un renommage survit à une nature tranchée", async () => {
+    // Garder la dernière seule faisait disparaître le renommage dès qu'une
+    // nature était tranchée après lui, alors que le serveur rejoue les deux.
+    mockEnFile.set("expense_category.update", [
+      op({ id: "a", name: "Achats du mois", color: "#222222", description: "", is_active: true }),
+      op({ id: "a", nature: "goods_purchase" }, "bloque"),
+    ]);
+    const { modifications } = await categoriesEnAttente("depense");
+    expect(modifications.get("a")).toEqual({
+      id: "a", nom: "Achats du mois", couleur: "#222222", description: "",
+      actif: true, nature: "goods_purchase", envoi: "bloque",
+    });
+  });
+
+  it("n'invente aucun champ que le corps ne porte pas", async () => {
+    mockEnFile.set("expense_category.update", [op({ id: "a", nature: "equipment" })]);
+    const { modifications } = await categoriesEnAttente("depense");
+    expect(modifications.get("a")).toEqual({ id: "a", nature: "equipment", envoi: "en_attente" });
   });
 });

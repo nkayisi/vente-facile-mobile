@@ -43,6 +43,7 @@ const vente = (p: Partial<VenteEnAttenteDetaillee> = {}): VenteEnAttenteDetaille
   envoi: "en_attente",
   versionDonnees: 2,
   brutsTicket: [100],
+  taxeTicket: null,
   corps: {
     id: "v1",
     reference: "VT-20260904-Q5L8-0001",
@@ -280,5 +281,24 @@ describe("une vente encaissée sur une caisse SANS entrepôt", () => {
         })
       ).toBe(false);
     }
+  });
+});
+
+describe("le CA hors taxe d'une vente en file", () => {
+  it("vaut le total moins la taxe du ticket, ramené au taux de la vente", () => {
+    const f = fusion([
+      vente({
+        total: 116,
+        taxeTicket: 16,
+        corps: { ...vente().corps, exchange_rate: 2800 },
+      }),
+    ]);
+    expect(f.ventes[0].totalPrincipal).toBe(116 * 2800);
+    expect(f.ventes[0].htPrincipal).toBe(100 * 2800);
+  });
+
+  it("sans taxe sur le ticket, il vaut le total ; sans total, il est inconnu", () => {
+    expect(fusion([vente()]).ventes[0].htPrincipal).toBe(100);
+    expect(fusion([vente({ total: null, brutsTicket: [] })]).ventes[0].htPrincipal).toBeNull();
   });
 });

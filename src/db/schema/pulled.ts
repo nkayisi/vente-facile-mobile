@@ -9,7 +9,7 @@
  * silence, jusqu'au premier écran qui affiche une valeur absente.
  *
  * Contrat de tirage : version 1
- * 40 tables, 587 colonnes.
+ * 40 tables, 589 colonnes.
  */
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -1012,6 +1012,8 @@ export const expenseCategories = sqliteTable("expense_categories", {
   color: text("color").notNull(),
   icon: text("icon").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull(),
+  nature: text("nature").notNull(),
+  natureProposee: text("nature_proposee"),
   budgetMonthly: text("budget_monthly").notNull(),
 });
 

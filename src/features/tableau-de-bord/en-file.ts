@@ -33,6 +33,12 @@ export interface VenteDuJournal {
   reference: string;
   /** Total en devise PRINCIPALE. `null` quand le ticket est introuvable. */
   totalPrincipal: number | null;
+  /**
+   * CA HORS TAXE en devise principale : le total moins la taxe du ticket.
+   * `null` quand le total est inconnu. Une taxe absente du ticket vaut zéro,
+   * ce qui est exact pour tout établissement sans TVA, le cas courant.
+   */
+  htPrincipal: number | null;
   date: Date | null;
   status: string;
 }
@@ -234,6 +240,8 @@ export function fusionnerVentesEnFile({
       // `null` se lit INCONNU, jamais zéro : la vente n'entre dans aucune somme
       // d'argent, plutôt que d'y entrer pour rien.
       totalPrincipal: v.total === null ? null : enPrincipale(v, v.total),
+      htPrincipal:
+        v.total === null ? null : enPrincipale(v, v.total - (v.taxeTicket ?? 0)),
       date: v.date,
       status: statutDeVente(v.resteAPayer),
     });

@@ -32,6 +32,51 @@ publication, et ce qu'on envoie aux marchands.
 
 ---
 
+## Prochaine version (pas encore compilée) · le bénéfice, le bilan de caisse, le texte
+
+⚠ **Le numéro (3.3.0, `versionCode` 15) se fixe à la compilation**, dans `app.config.ts` :
+`pnpm verifier:version` refuse un `versionCode` qui ne monte pas. Cette note couvre les trois
+lots livrés depuis la 3.2.0 et jamais compilés.
+
+### Français (`fr-FR`) · 433 caractères
+
+```
+Vente Facile 3.3
+
+• Bénéfice : une dépense ne touche plus le bénéfice brut, et seules les charges payées réduisent le bénéfice net.
+• Chaque catégorie de dépense a sa nature : charge, achat de marchandises, retrait du propriétaire ou équipement.
+• Les ventes à crédit comptent au tableau de bord, les retours en sont déduits.
+• Bilan de caisse : actif, passif et synthèse.
+• Texte plus grand, boutons et menus plus faciles à toucher.
+```
+
+### Ce que porte cette version
+
+Référence interne, pas du texte de magasin.
+
+- **Le bénéfice** (session du 2026-12-08) : le brut du tableau de bord est celui des rapports
+  (CA hors taxe après remises et retours, moins le coût des articles vendus ; toute vente émise,
+  crédit compris, ventes en file comprises) ; l'onglet Bénéfices sépare brut, charges payées par
+  catégorie, net et « sorties qui ne réduisent pas le bénéfice » ; le rapport par entrepôt
+  aussi. ⚠ **Le net remonte chez un marchand qui saisissait ses achats de marchandises en
+  dépense**, une fois la nature de la catégorie confirmée : ils étaient retirés deux fois.
+- La nature d'une catégorie de dépense se choisit au terminal, et une nature PROPOSÉE par le
+  serveur se tranche d'un geste, hors ligne compris. Migration locale `0018`, et la table des
+  catégories se retire une fois en entier (révision de tirage).
+- Le bilan de caisse (Actif, Passif, Synthèse) et une colonne par devise dans les rapports de
+  caisse.
+- Le texte à la taille standard des applications, des cibles tactiles de 48 points, et la
+  police du système suivie jusqu'à 1,3. ⚠ Toute la géométrie bouge : passer les écrans les plus
+  denses à l'œil après compilation.
+- JavaScript seul, aucun module natif ajouté ; mais il n'atteint le parc qu'avec une nouvelle
+  compilation, faute de mise à jour par-dessus l'air.
+- ⚠ **Ordre de déploiement** : le serveur (migration `cashbook/0013`) avant ce binaire. Un
+  binaire 3.2.0 reste compatible : son rapport par entrepôt lit les charges et le bénéfice net
+  sous ses anciens libellés « Dépenses » et « Résultat », et il lit `0` un net que le serveur
+  ne calcule pas (filtre utilisateur).
+
+---
+
 ## 3.2.0 (`versionCode` 14) · le comptoir, l'imprimante et la journée
 
 Les utilisateurs du Play Store sont en **3.0.0** : la 3.1.0 n'a jamais été publiée

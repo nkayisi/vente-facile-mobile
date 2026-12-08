@@ -76,6 +76,8 @@ interface TicketRange {
   total?: number;
   currency?: string;
   amountDue?: number;
+  /** La taxe de la facture : le CA hors taxe d'une vente en file en dépend. */
+  taxAmount?: number;
   items?: { total?: number }[];
   /**
    * Version des données rangées. Absente = 1, où les montants du ticket sont
@@ -140,6 +142,12 @@ export interface VenteEnAttenteDetaillee extends VenteEnAttente {
   versionDonnees: number;
   /** Brut de chaque ligne du ticket, dans l'ordre du corps. */
   brutsTicket: (number | null)[];
+  /**
+   * La taxe portée par le ticket, ou `null` quand il ne la porte pas. Le CA
+   * hors taxe d'une vente en file vaut son total moins cette taxe : c'est la
+   * définition du serveur (`total = subtotal - discount + tax`).
+   */
+  taxeTicket: number | null;
 }
 
 /**
@@ -170,6 +178,7 @@ export async function ventesEnAttenteDetaillees(): Promise<VenteEnAttenteDetaill
     brutsTicket: (ticket?.items ?? []).map((i) =>
       typeof i?.total === "number" ? i.total : null
     ),
+    taxeTicket: typeof ticket?.taxAmount === "number" ? ticket.taxAmount : null,
   }));
 }
 

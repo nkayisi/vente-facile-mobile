@@ -15,15 +15,20 @@
  * liasse. C'est la règle que le back-office a dû apprendre à ses dépens.
  */
 import * as Crypto from "expo-crypto";
-
+import { lireNature, type NatureDepense } from "@vente-facile/core";
 
 import { PREFIXE, prochainNumero } from "@/features/pos/numerotation";
 import {
   corpsCategorie,
   corpsModificationCategorie,
+  corpsTrancheNature,
+  type CategorieEnFile,
+  type CategorieFusionnee,
   type GenreCategorie,
+  type ModificationEnFile,
   type SaisieCategorie,
 } from "@/features/caisse/categorie";
+import { pireEnvoi } from "@/data/envoi";
 import {
   enAttenteParType,
   enqueue,
@@ -348,24 +353,33 @@ export async function creerCategorieCaisse(
  */
 export async function modifierCategorieCaisse(
   cible: string,
-  saisie: SaisieCategorie
+  saisie: SaisieCategorie,
+  /** La nature de la fiche AVANT la saisie : la nature ne part que si elle change. */
+  natureAvant: NatureDepense | null = null
 ): Promise<string> {
   await enqueue(
     Crypto.randomUUID(),
     saisie.genre === "recette" ? "income_category.update" : "expense_category.update",
-    corpsModificationCategorie(cible, saisie)
+    corpsModificationCategorie(cible, saisie, natureAvant)
   );
   return cible;
 }
 
-/** Une modification de rubrique encore en file, telle qu'elle a été saisie. */
-export interface CategorieModifiee {
-  id: string;
-  nom: string;
-  couleur: string | null;
-  description: string;
-  actif: boolean;
-  envoi: EtatEnvoi;
+/**
+ * Trancher la nature qu'il propose pour une catégorie de dépense : la
+ * confirmer, ou garder « Charge ». La nature part TOUJOURS, c'est ce qui
+ * efface la proposition au serveur.
+ */
+export async function trancherNatureCategorie(
+  fiche: CategorieFusionnee,
+  nature: NatureDepense
+): Promise<string> {
+  await enqueue(
+    Crypto.randomUUID(),
+    "expense_category.update",
+    corpsTrancheNature(fiche.id, nature)
+  );
+  return fiche.id;
 }
 
 /**
@@ -378,16 +392,17 @@ export interface CategorieModifiee {
  * serait recréée par le marchand, et `unblockAll` ferait alors partir les deux.
  */
 export async function categoriesEnAttente(genre: GenreCategorie): Promise<{
-  creations: CategorieModifiee[];
-  modifications: Map<string, CategorieModifiee>;
+  creations: CategorieEnFile[];
+  modifications: Map<string, ModificationEnFile>;
 }> {
   const suffixe = genre === "recette" ? "income_category" : "expense_category";
   type Corps = {
     id: string;
-    name: string;
+    name?: string;
     color?: string | null;
     description?: string;
     is_active?: boolean;
+    nature?: string;
   };
   const lire = (quoi: "create" | "update") =>
     enAttenteParType<Corps>(`${suffixe}.${quoi}` as OperationKind, {
@@ -395,25 +410,48 @@ export async function categoriesEnAttente(genre: GenreCategorie): Promise<{
     });
 
   const [creations, modifications] = await Promise.all([lire("create"), lire("update")]);
-  const vers = (o: {
-    payload: Corps;
-    envoi: EtatEnvoi;
-  }): CategorieModifiee => ({
-    id: o.payload.id,
-    nom: o.payload.name,
-    couleur: o.payload.color ?? null,
-    description: o.payload.description ?? "",
-    actif: o.payload.is_active ?? true,
-    envoi: o.envoi,
-  });
 
-  // La DERNIÈRE modification d'une même rubrique l'emporte : deux corrections
-  // successives hors ligne partiront dans l'ordre, et c'est la seconde que le
-  // serveur retiendra. L'écran doit dire la même chose.
-  const parId = new Map<string, CategorieModifiee>();
-  for (const o of modifications) parId.set(o.payload.id, vers(o));
+  // Une création porte TOUJOURS son corps complet (`corpsCategorie`).
+  const creation = (o: { payload: Corps; envoi: EtatEnvoi }): CategorieEnFile => {
+    const nature = lireNature(o.payload.nature);
+    return {
+      id: o.payload.id,
+      nom: o.payload.name ?? "",
+      couleur: o.payload.color ?? null,
+      description: o.payload.description ?? "",
+      actif: o.payload.is_active ?? true,
+      ...(nature ? { nature } : {}),
+      envoi: o.envoi,
+    };
+  };
 
-  return { creations: creations.map(vers), modifications: parId };
+  // ┌──────────────────────────────────────────────────────────────────────┐
+  // │ LES MODIFICATIONS D'UNE RUBRIQUE SE PLIENT, DANS L'ORDRE DU JOURNAL. │
+  // │                                                                      │
+  // │ Un corps de modification ne porte que ce qu'il change (trancher une  │
+  // │ nature n'envoie que la nature). Garder la DERNIÈRE ferait disparaître │
+  // │ un renommage encore en file dès qu'une nature est tranchée après lui. │
+  // │ Le serveur les rejoue dans cet ordre (`seq`), chacune en `partial` : │
+  // │ l'écran plie de même, le champ le plus récent l'emportant.           │
+  // └──────────────────────────────────────────────────────────────────────┘
+  const parId = new Map<string, ModificationEnFile>();
+  for (const o of modifications) {
+    const p = o.payload;
+    const avant = parId.get(p.id);
+    const nature = lireNature(p.nature);
+    parId.set(p.id, {
+      ...avant,
+      id: p.id,
+      ...(p.name !== undefined ? { nom: p.name } : {}),
+      ...(p.color !== undefined ? { couleur: p.color } : {}),
+      ...(p.description !== undefined ? { description: p.description } : {}),
+      ...(p.is_active !== undefined ? { actif: p.is_active } : {}),
+      ...(nature ? { nature } : {}),
+      envoi: pireEnvoi([avant?.envoi, o.envoi]),
+    });
+  }
+
+  return { creations: creations.map(creation), modifications: parId };
 }
 
 /**

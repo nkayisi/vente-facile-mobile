@@ -83,9 +83,19 @@ const WEB: Record<
       "État du stock": ["Produit", "Catégorie", "Stock", "Disponible", "Valeur", "Statut"],
     },
   },
+  // Le résumé du web (`components/reports/resume-du-benefice.tsx`) n'a pas
+  // de titre de carte : le terminal en pose un, ses sections en exigeant un.
+  // Ses deux tableaux, eux, sont ceux du web, dans le même ordre.
   profits: {
-    sections: ["Marges", "Bénéfices par produit"],
+    sections: [
+      "Bénéfice de la période",
+      "Charges payées, par catégorie",
+      "Sorties qui ne réduisent pas le bénéfice",
+      "Bénéfices par produit",
+    ],
     colonnes: {
+      "Charges payées, par catégorie": ["Catégorie", "Sorties", "Montant"],
+      "Sorties qui ne réduisent pas le bénéfice": ["Nature", "Sorties", "Montant"],
       "Bénéfices par produit": ["Produit", "Qté vendue", "CA (HT)", "Coût", "Bénéfice", "Marge"],
     },
   },
@@ -105,7 +115,11 @@ function reponseUniverselle() {
     if (url.includes("/summary/")) {
       return Promise.resolve({ sales: {}, stock: {}, cashbook: {}, customers: {} });
     }
-    if (url.includes("/profit_margins/")) return Promise.resolve({});
+    // Un net CALCULÉ : sans lui, le détail des charges n'est pas montré,
+    // et le balayage ne verrait pas ses deux tableaux.
+    if (url.includes("/profit_margins/")) {
+      return Promise.resolve({ net_profit: "1.00", total_expenses: "0.00" });
+    }
     if (url.includes("/stock_movements_summary/")) return Promise.resolve({});
     if (url.includes("/daily_cash_report/")) {
       return Promise.resolve({
