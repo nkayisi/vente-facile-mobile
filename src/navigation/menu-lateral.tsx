@@ -41,12 +41,14 @@ import {
   Text,
   useCibles,
   useDisposition,
+  useFacteurTexte,
   useMargesSysteme,
   useRepliNavigation,
 } from "@/ui";
 import { largeurDeLaLaterale } from "@/ui/disposition-regles";
 import { allerA } from "./aller";
 import { fermerPuis } from "./fermeture";
+import { ICONE_INDICATEUR, ICONE_NAVIGATION } from "./metriques";
 import {
   CLE_OPERATIONS,
   ENTREES_APPAREIL,
@@ -68,14 +70,33 @@ export function MenuLateral({
 }) {
   const marges = useMargesSysteme();
   const c = useCibles();
+  const facteur = useFacteurTexte();
+  // ⚠ DEUX CONTENANTS NE SUIVAIENT PAS L'ÉCHELLE : la pastille de
+  // l'établissement et l'avatar du pied étaient écrits en points fixes (40 et
+  // 36), si bien qu'ils rapetissaient à vue d'œil à côté d'un texte agrandi de
+  // 25 % sur le terminal. Un contenant dont le contenu grandit doit grandir.
+  const pastilleEtablissement = Math.round(40 * facteur);
+  const avatarDuPied = Math.round(36 * facteur);
   const chemin = usePathname();
   const { snapshot, can } = useSession();
   const { demander } = useDeconnexion();
   const { basculer } = useRepliNavigation();
   const { fenetre } = useDisposition();
-  // À partir de 300 points, le nom du compte et « Quitter » tiennent côte à
-  // côte. En dessous, le libellé mangerait le nom, qu'on vient lire ici.
-  const quitterEnToutesLettres = permanent && largeurDeLaLaterale(fenetre.largeur) >= 300;
+  // ┌────────────────────────────────────────────────────────────────────────┐
+  // │ LE SEUIL SE COMPARE À L'ÉCHELLE, SINON LE NOM DU COMPTE EST TRONQUÉ.  │
+  // │                                                                        │
+  // │ 300 points suffisent pour poser le nom et « Quitter » côte à côte - à  │
+  // │ l'échelle d'un téléphone. Sur le terminal, le texte, l'avatar et les   │
+  // │ cibles grandissent de 25 % quand la barre reste BORNÉE à 320 : le      │
+  // │ bouton en toutes lettres y prend 112 points des 288 disponibles, et le │
+  // │ pied sortait « Nelson ... » et « Administr... » (vu à l'écran, rk3568  │
+  // │ simulé). Un nom tronqué sur la seule ligne qui dit qui est connecté.   │
+  // │                                                                        │
+  // │ Le bouton retombe donc sur son icône seule, qui garde son étiquette    │
+  // │ d'accessibilité : le lecteur d'écran dit toujours « Se déconnecter ».  │
+  // └────────────────────────────────────────────────────────────────────────┘
+  const quitterEnToutesLettres =
+    permanent && largeurDeLaLaterale(fenetre.largeur) >= Math.round(300 * facteur);
   const { donnees: etab } = useLecture(etablissement, { tables: ["organizations"] });
   // Le journal se relit dès qu'il change : une opération refusée pendant que le
   // tiroir est ouvert fait paraître sa pastille sans rouvrir le menu.
@@ -105,8 +126,17 @@ export function MenuLateral({
               du vide transparent, si bien qu'une boîte de 68 points n'en
               rendait que 51. `Logo` lit l'encre seule. */}
           <Logo hauteur={68} nomAilleurs className="mr-1" />
-          <Text variant="h4">
-            Vente<Text className="text-xl text-primary">Facile</Text>
+          {/* ⚠ UN SEUL CORPS, UNE SEULE FAMILLE : SEULE LA COULEUR CHANGE.
+              « Vente » sortait en semibold de 18 et « Facile » en REGULAR de
+              20 - l'enfant ne portait aucune variante, donc ni la famille du
+              parent (un `Text` imbriqué pose son propre style) ni sa taille.
+              Le logotype du back-office est d'un bloc (`text-xl font-bold`),
+              « Facile » n'y portant que l'orange. */}
+          <Text variant="h3">
+            Vente
+            <Text variant="h3" className="text-primary">
+              Facile
+            </Text>
           </Text>
         </View>
         {permanent ? (
@@ -119,7 +149,7 @@ export function MenuLateral({
             className="items-center justify-center rounded-lg"
             style={{ width: c.min, height: c.min }}
           >
-            <Icon name="PanelLeftClose" size={20} color="mutedForeground" />
+            <Icon name="PanelLeftClose" size={ICONE_NAVIGATION} color="mutedForeground" />
           </Pressable>
         ) : (
           <Pressable
@@ -129,21 +159,24 @@ export function MenuLateral({
             className="items-center justify-center rounded-lg"
             style={{ width: c.min, height: c.min }}
           >
-            <Icon name="X" size={20} color="mutedForeground" />
+            <Icon name="X" size={ICONE_NAVIGATION} color="mutedForeground" />
           </Pressable>
         )}
       </View>
 
       {/* 2. Établissement. */}
       <View className="flex-row items-center gap-3 border-b border-border px-4 py-4">
-        <View className="h-10 w-10 items-center justify-center rounded-lg bg-accent">
-          <Icon name="Store" size={20} color="accentForeground" />
+        <View
+          className="items-center justify-center rounded-lg bg-accent"
+          style={{ width: pastilleEtablissement, height: pastilleEtablissement }}
+        >
+          <Icon name="Store" size={ICONE_NAVIGATION} color="accentForeground" />
         </View>
         <View className="min-w-0 flex-1">
-          <Text variant="label" numberOfLines={1}>
+          <Text variant="body" numberOfLines={1} className="font-sans-medium">
             {snapshot?.organization.name ?? "Établissement"}
           </Text>
-          <Text variant="caption" numberOfLines={1}>
+          <Text variant="bodySmall" numberOfLines={1} className="text-muted-foreground">
             {etab?.typeAffiche ?? " "}
           </Text>
         </View>
@@ -174,8 +207,10 @@ export function MenuLateral({
               className="flex-row items-center justify-center gap-2 rounded-lg border border-primary bg-accent px-4 active:bg-primary/15"
               style={{ minHeight: c.min }}
             >
-              <Icon name="ShoppingCart" size={18} color="primary" />
-              <Text variant="label" className="font-sans-semibold text-primary">
+              <Icon name="ShoppingCart" size={ICONE_NAVIGATION} color="primary" />
+              {/* Le geste le plus fréquent de la journée : il ne s'écrit pas
+                  plus petit qu'une section du menu. */}
+              <Text variant="body" className="font-sans-semibold text-primary">
                 Vendre
               </Text>
             </Pressable>
@@ -207,14 +242,17 @@ export function MenuLateral({
               >
                 <Icon
                   name={e.icon}
-                  size={18}
+                  size={ICONE_NAVIGATION}
                   color={estActive ? "primaryForeground" : "foreground"}
                 />
                 {/* DEUX lignes, jamais une coupure : sous une grande police
                     système, « Rapports & statistiques » sortait « Rapports &
-                    statisti… », et une entrée de menu tronquée ne se lit plus. */}
+                    statisti… », et une entrée de menu tronquée ne se lit plus.
+                    C'est le CORPS DE TEXTE, et non le corps secondaire : ces
+                    onze sections sont le squelette de l'application, et un
+                    terminal posé sur un comptoir se lit à bout de bras. */}
                 <Text
-                  variant="bodySmall"
+                  variant="body"
                   numberOfLines={2}
                   className={
                     estActive
@@ -225,7 +263,7 @@ export function MenuLateral({
                   {e.label}
                 </Text>
                 {estActive ? (
-                  <Icon name="ChevronRight" size={16} color="primaryForeground" />
+                  <Icon name="ChevronRight" size={ICONE_INDICATEUR} color="primaryForeground" />
                 ) : null}
               </Pressable>
             </View>
@@ -256,7 +294,10 @@ export function MenuLateral({
           └──────────────────────────────────────────────────────────────────┘
         */}
         <View className="px-3 pt-2">
-          <Text variant="caption" className="px-4 pb-1 uppercase">
+          {/* Un en-tête de groupe à douze points sous des entrées à seize
+              disparaissait. `label` le rend lisible, la couleur sourde le
+              garde subordonné : il ne rivalise pas avec ce qu'il coiffe. */}
+          <Text variant="label" className="px-4 pb-1 uppercase text-muted-foreground">
             Moi
           </Text>
           <LigneAnnexe
@@ -272,7 +313,7 @@ export function MenuLateral({
 
         {/* Bloc propre au terminal : sans miroir dans le back-office. */}
         <View className="px-3 pt-2">
-          <Text variant="caption" className="px-4 pb-1 uppercase">
+          <Text variant="label" className="px-4 pb-1 uppercase text-muted-foreground">
             Cet appareil
           </Text>
           {ENTREES_APPAREIL.map((a) => {
@@ -303,13 +344,13 @@ export function MenuLateral({
           className="items-center justify-center"
           style={{ width: c.min, height: c.min }}
         >
-          <Avatar nom={snapshot?.user.full_name} taille={36} />
+          <Avatar nom={snapshot?.user.full_name} taille={avatarDuPied} />
         </Pressable>
         <View className="min-w-0 flex-1">
-          <Text variant="bodySmall" numberOfLines={1} className="font-sans-medium">
+          <Text variant="body" numberOfLines={1} className="font-sans-medium">
             {snapshot?.user.full_name ?? ""}
           </Text>
-          <Text variant="caption" numberOfLines={1}>
+          <Text variant="bodySmall" numberOfLines={1} className="text-muted-foreground">
             {role ? ROLE_LABELS[role] : ""}
           </Text>
         </View>
@@ -324,9 +365,9 @@ export function MenuLateral({
               : { width: c.min, height: c.min }
           }
         >
-          <Icon name="LogOut" size={20} color="destructive" />
+          <Icon name="LogOut" size={ICONE_NAVIGATION} color="destructive" />
           {quitterEnToutesLettres ? (
-            <Text variant="bodySmall" className="font-sans-medium text-destructive">
+            <Text variant="label" className="text-destructive">
               Quitter
             </Text>
           ) : null}
@@ -378,12 +419,15 @@ function LigneAnnexe({
       style={{ minHeight: min }}
       className={`my-0.5 flex-row items-center gap-3 rounded-lg px-4 py-2${active ? " bg-primary" : ""}`}
     >
-      <Icon name={entree.icon} size={18} color={couleur} />
-      <Text variant="bodySmall" numberOfLines={2} className={texte}>
+      {/* ⚠ LA MÊME TAILLE QUE LES SECTIONS, et le retrait par la couleur
+          seule : ces lignes sont alignées sous la même colonne de glyphes, et
+          un glyphe plus petit y paraîtrait mal rendu plutôt que secondaire. */}
+      <Icon name={entree.icon} size={ICONE_NAVIGATION} color={couleur} />
+      <Text variant="body" numberOfLines={2} className={texte}>
         {entree.label}
       </Text>
       {badge ? <Badge tone={badge.ton}>{badge.texte}</Badge> : null}
-      {active ? <Icon name="ChevronRight" size={16} color="primaryForeground" /> : null}
+      {active ? <Icon name="ChevronRight" size={ICONE_INDICATEUR} color="primaryForeground" /> : null}
     </Pressable>
   );
 }

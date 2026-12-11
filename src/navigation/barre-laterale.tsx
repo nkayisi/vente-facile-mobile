@@ -59,6 +59,7 @@ import {
 import { depliageDuRail, largeurDeNavigation, largeurDuRail } from "@/ui/disposition-regles";
 import { allerA, allerALaSection } from "./aller";
 import { MenuLateral } from "./menu-lateral";
+import { ICONE_NAVIGATION } from "./metriques";
 import {
   CLE_OPERATIONS,
   ENTREES_APPAREIL,
@@ -130,6 +131,11 @@ function ElementDuRail({
 }) {
   // Le rail fait 80 points ; le libellé y garde 4 points de chaque côté.
   const { pos } = useCibles();
+  const facteurIcone = useFacteurTexte();
+  const boiteDuGlyphe = {
+    height: Math.round(32 * facteurIcone),
+    width: Math.round(56 * facteurIcone),
+  };
   return (
     <Pressable
       onPress={onPress}
@@ -153,13 +159,21 @@ function ElementDuRail({
     >
       {/* Des coins de 8 points, pas une pilule : le rayon de la barre dépliée
           et du bouton « Déplier ». Une pilule pleine se lisait comme une
-          puce de filtre posée dans un menu. */}
+          puce de filtre posée dans un menu.
+          ⚠ Sa boîte SUIT L'ÉCHELLE : écrite en points fixes (32 × 56), elle ne
+          laissait plus que deux points de marge autour d'un glyphe agrandi sur
+          le terminal, et le fond de l'entrée active y paraissait serré. */}
       <View
-        className={`h-8 w-14 items-center justify-center rounded-lg ${
+        className={`items-center justify-center rounded-lg ${
           accent ? "border border-primary " : ""
         }${actif ? "bg-primary/15" : ""}`}
+        style={boiteDuGlyphe}
       >
-        <Icon name={icon} size={20} color={accent || actif ? "primary" : "mutedForeground"} />
+        <Icon
+          name={icon}
+          size={ICONE_NAVIGATION}
+          color={accent || actif ? "primary" : "mutedForeground"}
+        />
         {pastille ? (
           <View
             className={`absolute right-2.5 top-0.5 h-2.5 w-2.5 rounded-full border-2 border-card ${
@@ -257,7 +271,7 @@ function Rail() {
           className="items-center justify-center rounded-lg"
           style={{ width: cible, height: cible }}
         >
-          <Icon name="PanelLeftOpen" size={20} color="mutedForeground" />
+          <Icon name="PanelLeftOpen" size={ICONE_NAVIGATION} color="mutedForeground" />
         </Pressable>
       </View>
 

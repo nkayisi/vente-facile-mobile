@@ -41,7 +41,7 @@
 import { Tabs, router } from "expo-router";
 
 import { IndicateurSync } from "@/features/sync/indicateur";
-import { corpsDesOnglets, styleBarreOnglets } from "@/navigation/metriques";
+import { ICONE_NAVIGATION, corpsDesOnglets, styleBarreOnglets } from "@/navigation/metriques";
 import { ecransDeLaBarre } from "@/navigation/onglets";
 import { useTiroir } from "@/navigation/tiroir";
 import { useSession } from "@/session/provider";
@@ -140,9 +140,11 @@ function Coquille() {
             // bouton reste atteignable depuis le tiroir, et elle y garde sa barre
             // d'onglets.
             href: e.bouton ? undefined : null,
-            // L'icône suit le texte, comme `Icon` : voir `ui/icon.tsx`.
+            // L'icône suit le texte, comme `Icon` : voir `ui/icon.tsx`. Et la
+            // même taille que le menu latéral, qui porte les mêmes sections :
+            // voir `ICONE_NAVIGATION`.
             tabBarIcon: ({ color }) => (
-              <IconBrute name={e.icon} color={color} size={Math.round(22 * facteur)} />
+              <IconBrute name={e.icon} color={color} size={Math.round(ICONE_NAVIGATION * facteur)} />
             ),
           }}
         />

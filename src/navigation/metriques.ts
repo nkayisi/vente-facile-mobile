@@ -110,6 +110,41 @@ export function hauteurOnglets(facteur: number): number {
 export const RETRAIT_ONGLET = 5;
 
 /**
+ * La taille d'une icône de navigation, en points d'un téléphone. `Icon` la
+ * multiplie par le facteur de l'écran.
+ *
+ * ┌──────────────────────────────────────────────────────────────────────────┐
+ * │ LE CONTENU DES RANGÉES N'AVAIT PAS SUIVI LEUR HAUTEUR.                  │
+ * │                                                                          │
+ * │ Les rangées du menu ont été portées à la cible tactile de Material (48   │
+ * │ points, 60 sur le terminal) ; leurs icônes sont restées à 18, recopiées  │
+ * │ d'une rangée web de 36 points. Mesuré sur l'émulateur à 448 points :     │
+ * │ rangée de 51, icône de 19, soit 37 % de la hauteur, là où le back-office │
+ * │ en occupe 44 % (16 dans 36) et Material 43 % (24 dans 56). Le contenu    │
+ * │ flottait au milieu d'une rangée généreuse, et les marchands le disaient  │
+ * │ : des libellés trop petits dans des boutons qui, eux, allaient bien.     │
+ * │                                                                          │
+ * │ ⚠ 22 N'EST PAS UNE VALEUR NEUVE : c'est celle que la BARRE D'ONGLETS     │
+ * │ emploie déjà pour les mêmes sections (`(tabs)/_layout.tsx`). Le menu     │
+ * │ latéral est la même navigation réarrangée ; il n'avait aucune raison     │
+ * │ d'écrire ses glyphes plus petits que la barre du bas.                    │
+ * └──────────────────────────────────────────────────────────────────────────┘
+ *
+ * ⚠ UNE SEULE TAILLE POUR TOUTE LA COLONNE, entrées de section comme lignes de
+ * « Moi » et de « Cet appareil ». Le retrait hiérarchique se fait par la
+ * COULEUR, comme Material : des glyphes de tailles différentes alignés dans une
+ * même colonne verticale se lisent comme un défaut, pas comme une hiérarchie.
+ */
+export const ICONE_NAVIGATION = 22;
+
+/**
+ * L'indicateur de l'entrée active (le chevron) : SUBORDONNÉ à l'icône de tête.
+ * À taille égale, il se lirait comme un second objet de la rangée, alors qu'il
+ * ne fait que répéter ce que le fond orange dit déjà.
+ */
+export const ICONE_INDICATEUR = 18;
+
+/**
  * Le corps des libellés de la barre d'onglets : la légende de l'échelle, et
  * UN SEUL pour les cinq boutons.
  *
