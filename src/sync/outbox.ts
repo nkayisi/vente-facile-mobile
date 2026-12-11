@@ -12,6 +12,8 @@
  */
 import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
+import { assortimentTire } from "@/data/assortiment-tire";
+import { lotsTires } from "@/data/lots-tires";
 import { db } from "@/db/client";
 import { outboxOperations, type NewOutboxOperation, type OutboxOperation } from "@/db/schema";
 
@@ -71,6 +73,17 @@ export type OperationKind =
   //   jusqu'au premier, et tout acte écrit après disparaîtrait de son contrôle.
   | "product.update"
   | "customer.update"
+  // La DISPONIBILITÉ d'un article par entrepôt : rendre disponible, retirer
+  // (un acte par paire, donc un verdict par paire), copier l'assortiment d'un
+  // entrepôt dans un autre. Un retrait bloqué est refusé en nommant sa cause.
+  | "product.make_available"
+  | "product.withdraw"
+  | "warehouse.copy_assortment"
+  // Les lots : dater la marchandise sans date, corriger la date ou le numéro
+  // d'un lot. Aucun ne bouge le stock. Le retrait d'un lot périmé, lui, est un
+  // `stock_movement.create` de type `expired` qui désigne son lot.
+  | "stock_batch.date"
+  | "stock_batch.correct"
   // La CLÔTURE passe par le journal : le Z se tire au comptoir, souvent avant
   // que le réseau ne revienne.
   | "register_session.close"
@@ -154,6 +167,13 @@ export async function enqueue(
   payload: unknown,
   options: EnqueueOptions = {}
 ): Promise<OutboxOperation> {
+  // Lues en BASE, jamais dans le signal : elles décident d'un refus au
+  // serveur. Voir `apps.inventory.assortiment.tolerance_du_terminal` et
+  // `apps.inventory.peremption.tolerance_peremption`.
+  const [regleAssortiment, reglePeremption] = await Promise.all([
+    assortimentTire(),
+    lotsTires(),
+  ]);
   const row: NewOutboxOperation = {
     id,
     kind,
@@ -164,6 +184,8 @@ export async function enqueue(
     state: "pending",
     attempts: 0,
     occurredAt: new Date(),
+    regleAssortiment,
+    reglePeremption,
   };
   await db.insert(outboxOperations).values(row).onConflictDoNothing();
   const [saved] = await db

@@ -152,7 +152,13 @@ export function analyser(brut: string): ContenuEnAttente | null {
  */
 export function restaurerLignes(
   contenu: ContenuEnAttente,
-  articles: Map<string, ArticlePos>
+  articles: Map<string, ArticlePos>,
+  /**
+   * Les articles qui ne sont plus DISPONIBLES dans l'entrepôt de la caisse.
+   * Leurs lignes sont gardées, et l'encaissement le DIT : les écarter en
+   * silence ferait croire au caissier qu'il retrouve son panier intact.
+   */
+  indisponibles?: ReadonlySet<string> | null
 ): {
   lignes: LignePanier[];
   ecartees: string[];
@@ -214,7 +220,12 @@ export function restaurerLignes(
     });
   }
 
-  return { lignes, ecartees, prixChanges, nonEncaissables: motifsEncaissement(lignes) };
+  return {
+    lignes,
+    ecartees,
+    prixChanges,
+    nonEncaissables: motifsEncaissement(lignes, null, indisponibles),
+  };
 }
 
 /**

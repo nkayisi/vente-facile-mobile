@@ -25,6 +25,7 @@ const LIGNE: LigneArticle = {
   isTaxable: false,
   taxRate: "16.00",
   trackInventory: true,
+  hasExpiryDate: true,
   reorderPoint: "0.000",
 };
 
@@ -90,6 +91,7 @@ const SAISIE: SaisieModification = {
   taxable: false,
   tauxTva: null,
   suitLeStock: true,
+  perissable: false,
   seuilReassort: 2.5,
 };
 
@@ -132,10 +134,27 @@ describe("le corps de product.update", () => {
       unite: v.unite, mode: v.mode, prixVente: Number(v.prixVente), prixAchat: Number(v.prixAchat),
       prixVenteGros: null, prixAchatGros: null, unitesParContenant: null, uniteContenant: null,
       ouvertureAutomatique: v.ouvertureAuto, taxable: v.taxable, tauxTva: null,
-      suitLeStock: v.suitLeStock, seuilReassort: null,
+      suitLeStock: v.suitLeStock, perissable: v.perissable, seuilReassort: null,
     });
     expect(retour.name).toBe(depart.name);
+    expect(retour.has_expiry_date).toBe(true);
     expect(retour.category).toBe(depart.category);
     expect(Number(retour.selling_price)).toBe(Number(depart.selling_price));
+  });
+});
+
+describe("le caractère périssable", () => {
+  it("se lit de la fiche et part dans le corps", () => {
+    expect(valeursDepuisCorps(corpsDepuisLigne(LIGNE)).perissable).toBe(true);
+    expect(corpsModificationArticle({ ...SAISIE, perissable: true }).has_expiry_date).toBe(true);
+    expect(corpsModificationArticle(SAISIE).has_expiry_date).toBe(false);
+  });
+
+  it("un article qui ne suit pas son stock n'est jamais périssable", () => {
+    expect(corpsModificationArticle({ ...SAISIE, suitLeStock: false, perissable: true }).has_expiry_date).toBe(false);
+  });
+
+  it("une création en file sans la clé se lit non périssable", () => {
+    expect(valeursDepuisCorps({ name: "x" }).perissable).toBe(false);
   });
 });

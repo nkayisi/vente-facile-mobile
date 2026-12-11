@@ -1,0 +1,1 @@
+ALTER TABLE `outbox_operations` ADD `regle_assortiment` integer DEFAULT false NOT NULL;

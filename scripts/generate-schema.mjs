@@ -138,6 +138,9 @@ const INDEXES = {
   inventory_counts: [["session_id"]],
   inventory_sessions: [["status"], ["warehouse_id"]],
   organization_currencies: [["currency_id"]],
+  // « Cet article est-il vendu dans cet entrepôt ? » : la question de CHAQUE
+  // liste d'articles et de chaque recherche, posée en `exists`.
+  product_availabilities: [["warehouse_id", "product_id"], ["product_id"]],
 };
 
 /**

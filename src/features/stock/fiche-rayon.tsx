@@ -32,8 +32,10 @@ import {
 import { lireNombre } from "@/data/nombres";
 
 import { useLecture } from "@/data/live";
+import { perimeDuRayon } from "@/data/peremption";
 import { ETAT_STOCK, detailNiveau } from "@/data/stock-niveaux";
 import { deconditionner, enAttenteSurStock } from "@/features/stock/actes";
+import { SectionLots } from "@/features/stock/section-lots";
 import { BandeauEnvoi } from "@/features/sync/bandeau-envoi";
 import { useSession } from "@/session/provider";
 import {
@@ -64,18 +66,25 @@ const TABLES = [
   "pending_product_photos",
 ];
 
-function Paire({ label, valeur }: { label: string; valeur: string }) {
+function Paire({ label, valeur, alerte }: { label: string; valeur: string; alerte?: boolean }) {
   return (
     <View className="flex-row items-baseline justify-between gap-3 py-1">
       <Text variant="bodySmall" numberOfLines={1} className="min-w-0 flex-1 text-muted-foreground">
         {label}
       </Text>
-      <Text variant="bodySmall" numeric className="shrink-0 font-sans-medium">
+      <Text
+        variant="bodySmall"
+        numeric
+        className={alerte ? "shrink-0 font-sans-medium text-destructive" : "shrink-0 font-sans-medium"}
+      >
         {valeur}
       </Text>
     </View>
   );
 }
+
+/** La part périmée d'un rayon : ses lots ne se lisent que dans `data/peremption.ts`. */
+const TABLES_PERIME = ["stock_batches", "stocks"];
 
 export function FicheRayon() {
   const id = useIdDeFiche();
@@ -91,6 +100,20 @@ export function FicheRayon() {
   const { donnees: r, chargement } = useLecture(charger, { tables: TABLES, deps: [id] });
   const { donnees: attente } = useLecture(enAttenteSurStock, {
     tables: ["outbox_operations"],
+  });
+  const produitId = r?.produitId ?? null;
+  const variantId = r?.variantId ?? null;
+  const entrepotId = r?.entrepotId ?? null;
+  const chargerPerime = useCallback(
+    () =>
+      produitId && entrepotId
+        ? perimeDuRayon({ produitId, variantId, entrepotId })
+        : Promise.resolve(0),
+    [produitId, variantId, entrepotId]
+  );
+  const { donnees: perime } = useLecture(chargerPerime, {
+    tables: TABLES_PERIME,
+    deps: [produitId, variantId, entrepotId],
   });
 
   if (chargement && !r) {
@@ -119,6 +142,12 @@ export function FicheRayon() {
   }
 
   const e = ETAT_STOCK[r.etat];
+  // Le périmé ne se vend pas : il sort du disponible. Son partage scellé /
+  // vrac n'est pas connu, donc le disponible se lit alors en unités de détail.
+  const partPerimee = perime ?? 0;
+  const vendable = Math.max(0, Math.round((r.total - r.reserve - partPerimee) * 1000) / 1000);
+  const disponibleAffiche =
+    partPerimee > 0 ? formatUnitQuantity(vendable, r.uniteDetail ?? "unité") : r.disponibleAffiche;
   const peutDeconditionner =
     r.facteur != null && r.contenants > 0 && can("stock_movements.create");
   const envoiEnFile = attente?.deconditionnements.get(r.id);
@@ -199,8 +228,8 @@ export function FicheRayon() {
                     Disponible à la vente
                   </Text>
                   <StatValue
-                    value={r.disponibleAffiche}
-                    tone={r.etat === "rupture" ? "destructive" : "success"}
+                    value={disponibleAffiche}
+                    tone={r.etat === "rupture" || (partPerimee > 0 && vendable <= 0) ? "destructive" : "success"}
                   />
                 </View>
               </View>
@@ -232,6 +261,13 @@ export function FicheRayon() {
                     : "Rien"
                 }
               />
+              {partPerimee > 0 ? (
+                <Paire
+                  label="Périmé (unités)"
+                  valeur={formatUnitQuantity(partPerimee, r.uniteDetail ?? "unité")}
+                  alerte
+                />
+              ) : null}
               {r.facteur ? (
                 <Paire
                   label="Conditionnement"
@@ -249,6 +285,10 @@ export function FicheRayon() {
               <Paire label="Valeur du stock" valeur={formatPrice(r.valeur)} />
             </View>
           </Card>
+
+          {r.suitLeStock ? (
+            <SectionLots produitId={r.produitId} entrepotId={r.entrepotId} perissable={r.perissable} />
+          ) : null}
 
           <Card>
             <CardHeader title="Produit" />

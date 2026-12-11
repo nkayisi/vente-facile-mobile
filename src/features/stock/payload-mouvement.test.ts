@@ -208,6 +208,19 @@ describe("ce qui empêche d'enregistrer", () => {
     expect(e.peremption).toContain("périssable");
   });
 
+  it("refuse une date déjà passée, accepte celle du jour", () => {
+    const passee = verifierLaSaisie(
+      saisie({ vrac: 5, aUneDatePeremption: true, peremption: "2026-12-08" }),
+      "2026-12-09"
+    );
+    expect(passee.peremption).toContain("déjà passée");
+    const duJour = verifierLaSaisie(
+      saisie({ vrac: 5, aUneDatePeremption: true, peremption: "2026-12-09" }),
+      "2026-12-09"
+    );
+    expect(duJour.peremption).toBeUndefined();
+  });
+
   it("ne la réclame pas sur une SORTIE : rien n'entre en stock", () => {
     const e = verifierLaSaisie(
       saisie({ type: "damage", vrac: 5, aUneDatePeremption: true })
@@ -288,6 +301,15 @@ describe("le contrat du transport", () => {
       expect(valeur).toBeDefined();
       expect(cle).not.toBe("");
     }
+  });
+
+  it("désigne le LOT d'une sortie sous la clé que le serializer attend", () => {
+    const json = corpsJsonDuMouvement({
+      produit: "p1", entrepot: "w1", type: "expired", quantite: 4, lot: "lot-9",
+    });
+    expect(json.batch).toBe("lot-9");
+    expect(json.quantity).toBe("4");
+    expect(corpsJsonDuMouvement({ produit: "p1", entrepot: "w1", type: "sale" })).not.toHaveProperty("batch");
   });
 
   it("laisse la DATE telle quelle, et le drapeau en BOOLÉEN", () => {

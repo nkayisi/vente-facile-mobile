@@ -9,7 +9,7 @@
  * silence, jusqu'au premier écran qui affiche une valeur absente.
  *
  * Contrat de tirage : version 1
- * 40 tables, 589 colonnes.
+ * 41 tables, 599 colonnes.
  */
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -50,6 +50,7 @@ export const organizationSettings = sqliteTable("organization_settings", {
   receiptPaperWidth: integer("receipt_paper_width").notNull(),
   showLoyaltyOnReceipt: integer("show_loyalty_on_receipt", { mode: "boolean" }).notNull(),
   lowStockThreshold: integer("low_stock_threshold").notNull(),
+  expiryWarningDays: integer("expiry_warning_days").notNull(),
 });
 
 export type OrganizationSettingsRow =
@@ -364,6 +365,24 @@ export const stocks = sqliteTable("stocks", {
 
 export type StocksRow =
   typeof stocks.$inferSelect;
+
+export const productAvailabilities = sqliteTable("product_availabilities", {
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  id: text("id").primaryKey(),
+  isDeleted: integer("is_deleted", { mode: "boolean" }).notNull(),
+  deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  productId: text("product_id").notNull(),
+  warehouseId: text("warehouse_id").notNull(),
+  since: integer("since", { mode: "timestamp_ms" }).notNull(),
+  byId: text("by_id"),
+}, (t) => [
+    index("product_availabilities_warehouse_id_product_id_idx").on(t.warehouseId, t.productId),
+    index("product_availabilities_product_id_idx").on(t.productId),
+]);
+
+export type ProductAvailabilitiesRow =
+  typeof productAvailabilities.$inferSelect;
 
 export const stockBatches = sqliteTable("stock_batches", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

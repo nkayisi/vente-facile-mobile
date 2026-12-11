@@ -39,6 +39,8 @@ import type { MembrePerimetre } from "@vente-facile/core";
 
 import { products, stocks } from "@/db/schema";
 
+import { conditionDisponible } from "./assortiment-regles";
+
 /**
  * Les entrepôts qui bornent le catalogue, ou `null` pour « aucune restriction ».
  *
@@ -74,8 +76,19 @@ export function entrepotsDuCatalogue(membre: MembrePerimetre): string[] | null {
  * Rend `undefined` quand il n'y a rien à borner, pour s'insérer dans un
  * `and(...)` sans condition morte.
  */
-export function conditionCatalogue(entrepots: string[] | null) {
+export function conditionCatalogue(entrepots: string[] | null, assortiment = false) {
   if (entrepots === null) return undefined;
+
+  // ┌──────────────────────────────────────────────────────────────────────┐
+  // │ DEPUIS L'ASSORTIMENT, LA RÈGLE EST LA DISPONIBILITÉ.                 │
+  // │                                                                      │
+  // │ Un article se voit là où on l'a rendu DISPONIBLE, avec ou sans stock, │
+  // │ et un service suit la même règle (fin de l'exception « visible de    │
+  // │ tous »). L'ancienne condition ne reste que le temps du premier tirage │
+  // │ de la table (`assortiment` faux) : l'appliquer sur une table vide    │
+  // │ montrerait un catalogue vide.                                         │
+  // └──────────────────────────────────────────────────────────────────────┘
+  if (assortiment) return conditionDisponible(entrepots);
 
   // Aucun dépôt accessible : seuls les articles non suivis passent. C'est
   // exactement ce que le back-office rend à un membre sans affectation, et

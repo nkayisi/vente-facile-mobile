@@ -53,6 +53,10 @@ jest.mock("@/data/reglages", () => ({
   CLE_THEME: "theme.preference",
 }));
 
+jest.mock("@/data/assortiment-tire", () => ({
+  oublierAssortimentTire: () => mockJournal.push("signal:oublie"),
+}));
+
 jest.mock("@/features/inventaire/photos", () => ({
   viderDossierPhotos: async () => {
     mockJournal.push("fichiers");
@@ -138,6 +142,14 @@ describe("l'ordre de la purge", () => {
       (e) => e.startsWith("sql:") && e.includes('"key" IN (?, ?)')
     );
     expect(nettoyage).toBeGreaterThan(mockJournal.indexOf("transaction:fin"));
+  });
+
+  it("oublie le signal « table tirée » APRÈS la transaction", async () => {
+    // `sync_state` est vidé par troncature : aucun crochet ne prévient le signal.
+    await purgerBaseLocale();
+    const fin = mockJournal.indexOf("transaction:fin");
+    const oubli = mockJournal.indexOf("signal:oublie");
+    expect(oubli).toBeGreaterThan(fin);
   });
 
   it("rend la place en dernier, et un échec n'emporte rien", async () => {

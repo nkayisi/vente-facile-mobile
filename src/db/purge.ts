@@ -26,6 +26,7 @@
  * qui suit, best-effort.
  */
 import { connection } from "@/db/client";
+import { oublierAssortimentTire } from "@/data/assortiment-tire";
 import { ecrireReglage, lireReglage } from "@/data/reglages";
 import { viderDossierPhotos } from "@/features/inventaire/photos";
 
@@ -187,6 +188,11 @@ export async function purgerBaseLocale(): Promise<BilanPurge> {
     CLE_PROPRIETAIRE,
     CLE_PURGE_EN_COURS,
   ]);
+
+  // `sync_state` vient d'être vidé par un `DELETE` sans condition, que SQLite
+  // fait par troncature : aucun crochet de mise à jour n'est parti, et le
+  // signal « table tirée » garderait la valeur du compte précédent.
+  oublierAssortimentTire();
 
   try {
     await connection.execAsync("VACUUM;");

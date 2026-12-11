@@ -63,7 +63,7 @@ export async function creerRequisition(saisie: {
   lignes: LigneSaisie[];
   notes?: string;
   codeAppareil: string;
-}): Promise<{ id: string; reference: string }> {
+}, options: { dependDe?: string[] } = {}): Promise<{ id: string; reference: string }> {
   const id = Crypto.randomUUID();
   const reference = await prochainNumero(PREFIXE.requisition, saisie.codeAppareil);
 
@@ -79,7 +79,7 @@ export async function creerRequisition(saisie: {
       quantity_requested: String(l.quantite),
       notes: l.note ?? "",
     })),
-  });
+  }, { dependsOn: options.dependDe });
 
   return { id, reference };
 }

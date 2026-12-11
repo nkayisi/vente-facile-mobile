@@ -23,16 +23,32 @@ import type {
 } from "./types";
 
 /**
+ * Ce que ce binaire sait tirer en plus des tables d'origine.
+ *
+ * ┌──────────────────────────────────────────────────────────────────────────┐
+ * │ LE SERVEUR NE LISTE UNE TABLE NEUVE QU'AU CLIENT QUI LA DÉCLARE.         │
+ * │                                                                          │
+ * │ Un terminal ancien insérerait les lignes d'une table qu'il n'a pas :     │
+ * │ « no such table », à chaque cycle. `product_availabilities` n'est donc   │
+ * │ au manifeste et à la sonde que si `capacites=assortiment` les accompagne.│
+ * │ La déclarer sans avoir la table serait le même défaut, à l'envers : la   │
+ * │ migration locale `0019` la crée, et elle part dans le même binaire.      │
+ * └──────────────────────────────────────────────────────────────────────────┘
+ */
+export const CAPACITES = ["assortiment"] as const;
+
+/**
  * Le manifeste est demandé une fois par cycle, il ne change pas en cours de route.
  *
  * Comme toutes les requêtes de synchronisation, il porte `SYNC_TIMEOUT_MS` et
  * non le délai par défaut : voir la note de `pullTable`.
  */
 export async function fetchManifest(withCounts = false): Promise<Manifest> {
-  return api.get<Manifest>(
-    `/sync/pull/manifest/${withCounts ? "?counts=1" : ""}`,
-    { timeoutMs: SYNC_TIMEOUT_MS }
-  );
+  const params = new URLSearchParams({ capacites: CAPACITES.join(",") });
+  if (withCounts) params.set("counts", "1");
+  return api.get<Manifest>(`/sync/pull/manifest/?${params.toString()}`, {
+    timeoutMs: SYNC_TIMEOUT_MS,
+  });
 }
 
 /**
@@ -215,7 +231,7 @@ async function fetchChangedTables(
   try {
     const reponse = await api.post<ChangedTables>(
       "/sync/pull/changed/",
-      { cursors, deleted_cursors: deletedCursors },
+      { cursors, deleted_cursors: deletedCursors, capacites: CAPACITES },
       { signal, timeoutMs: SYNC_TIMEOUT_MS }
     );
     return new Set(reponse.changed);
@@ -253,7 +269,7 @@ export async function sonderPerimetre(signal?: AbortSignal): Promise<string | nu
     }
     const reponse = await api.post<ChangedTables & { perimetre_version?: string }>(
       "/sync/pull/changed/",
-      { cursors, deleted_cursors: deletedCursors },
+      { cursors, deleted_cursors: deletedCursors, capacites: CAPACITES },
       { signal, timeoutMs: SYNC_TIMEOUT_MS }
     );
     return reponse.perimetre_version || null;

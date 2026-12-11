@@ -39,13 +39,16 @@ export function preRemplissageDeCreation(
  */
 export function parametresCreationArticle(
   terme: string,
-  options: { scanne?: boolean; retour?: boolean } = {}
-): { nom?: string; codeBarres?: string; retour?: "1" } | null {
+  options: { scanne?: boolean; retour?: boolean; entrepot?: string | null } = {}
+): { nom?: string; codeBarres?: string; retour?: "1"; entrepot?: string } | null {
   const pre = preRemplissageDeCreation(terme, options.scanne);
   if (!pre) return null;
   return {
     ...(pre.champ === "nom" ? { nom: pre.valeur } : { codeBarres: pre.valeur }),
     ...(options.retour ? { retour: "1" as const } : {}),
+    // L'entrepôt du contexte (la caisse, la feuille) : coché d'office sur la
+    // page de création, l'article y naissant disponible.
+    ...(options.entrepot ? { entrepot: options.entrepot } : {}),
   };
 }
 

@@ -106,12 +106,12 @@ const BUNDLE = `com.smizone.app${SUFFIX[profile]}`;
  * │ Parti de 12 le 2026-11-16 (EAS en était à 4) : on ne redescend jamais.    │
  * └────────────────────────────────────────────────────────────────────────────┘
  */
-const VERSION_CODE = 14;
+const VERSION_CODE = 15;
 
 const config: ExpoConfig = {
   name: NAME[profile],
   slug: "vf-marchand",
-  version: "3.2.0",
+  version: "3.3.0",
   // ┌────────────────────────────────────────────────────────────────────────┐
   // │ `default`, ET LE VERROU DU TÉLÉPHONE EST POSÉ PAR LE CODE.            │
   // │                                                                        │

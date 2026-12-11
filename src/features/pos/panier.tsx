@@ -36,6 +36,9 @@ import {
   type Saisie,
 } from "@vente-facile/core/pos";
 
+import { indisponiblesAuComptoir, useAssortimentTire } from "@/data/assortiment";
+import { jourISO } from "@/data/dates";
+import { perimesParArticle } from "@/data/peremption";
 import { useLecture } from "@/data/live";
 import { useSession } from "@/session/provider";
 import { sessionOuverte } from "./caisse";
@@ -190,6 +193,12 @@ const TABLES_DES_VERROUS = [
   "stocks",
   "register_sessions",
   "outbox_operations",
+  // La disponibilité des articles : un article retiré de l'entrepôt de la
+  // caisse ferme l'encaissement (`indisponibles`). Le point de reprise de la
+  // table, lui, passe par `useAssortimentTire`, plus par `sync_state`.
+  "product_availabilities",
+  // Les lots : un retrait ou une datation change la part périmée.
+  "stock_batches",
 ];
 
 export function PanierProvider({ children }: { children: ReactNode }) {
@@ -207,15 +216,39 @@ export function PanierProvider({ children }: { children: ReactNode }) {
   // │                                                                        │
   // │ Rien n'est lu sur un panier vide : il n'y a rien à fermer.             │
   // └────────────────────────────────────────────────────────────────────────┘
-  const aDesLignes = etat.lignes.length > 0;
-  const { donnees: verrousVivants } = useLecture(
-    async () => {
-      if (!aDesLignes) return null;
-      const session = await sessionOuverte();
-      return produitsVerrouilles(session?.warehouseId ?? null);
-    },
-    { tables: TABLES_DES_VERROUS, deps: [aDesLignes] }
+  //
+  // ┌────────────────────────────────────────────────────────────────────────┐
+  // │ LA DISPONIBILITÉ AUSSI, POUR LA MÊME RAISON.                           │
+  // │                                                                        │
+  // │ Un article retiré de l'entrepôt de la caisse APRÈS sa mise au panier   │
+  // │ ne s'y vend plus : le serveur refuserait la vente entière. On le relit │
+  // │ ici, sur les seuls articles du panier, et l'encaissement le DIT.       │
+  // └────────────────────────────────────────────────────────────────────────┘
+  const idsDuPanier = useMemo(
+    () => [...new Set(etat.lignes.map((l) => l.product.id))].sort().join(","),
+    [etat.lignes]
   );
+  const tire = useAssortimentTire();
+  // Le jour fait partie des dépendances : un lot daté d'aujourd'hui périme à
+  // minuit sans que la base ne change.
+  const jour = jourISO(new Date());
+  const { donnees: vivants } = useLecture(
+    async () => {
+      if (!idsDuPanier) return null;
+      const session = await sessionOuverte();
+      const entrepot = session?.warehouseId ?? null;
+      const [verrous, indisponibles, perimes] = await Promise.all([
+        produitsVerrouilles(entrepot),
+        entrepot ? indisponiblesAuComptoir(idsDuPanier.split(","), entrepot) : null,
+        entrepot ? perimesParArticle(entrepot) : null,
+      ]);
+      return { verrous, indisponibles, perimes };
+    },
+    { tables: TABLES_DES_VERROUS, deps: [idsDuPanier, tire, jour] }
+  );
+  const verrousVivants = vivants?.verrous ?? null;
+  const indisponiblesVivants = vivants?.indisponibles ?? null;
+  const perimesVivants = vivants?.perimes ?? null;
 
   const devises = useMemo(
     () =>
@@ -396,7 +429,7 @@ export function PanierProvider({ children }: { children: ReactNode }) {
       // avant le stock comme chez le serveur.
       verifier: (article, saisie) => motifDeRefus(article, etat.lignes, saisie),
       avertir: (article, saisie) => avertissementDeStock(article, etat.lignes, saisie),
-      ruptures: motifsEncaissement(etat.lignes, verrousVivants),
+      ruptures: motifsEncaissement(etat.lignes, verrousVivants, indisponiblesVivants, perimesVivants),
       verifierModification: (index, saisie) => {
         const courante = etat.lignes[index];
         if (!courante) return null;
@@ -411,7 +444,18 @@ export function PanierProvider({ children }: { children: ReactNode }) {
       },
       envoyer,
     }),
-    [etat, devises, deviseFacture, deviseMonnaie, totaux, parDevise, rafraichirClient, verrousVivants]
+    [
+      etat,
+      devises,
+      deviseFacture,
+      deviseMonnaie,
+      totaux,
+      parDevise,
+      rafraichirClient,
+      verrousVivants,
+      indisponiblesVivants,
+      perimesVivants,
+    ]
   );
 
   return <Contexte.Provider value={valeur}>{children}</Contexte.Provider>;

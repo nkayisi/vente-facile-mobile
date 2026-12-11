@@ -111,6 +111,20 @@ export const outboxOperations = sqliteTable(
     errorCode: text("error_code"),
     occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
     batchId: text("batch_id"),
+    /**
+     * Le terminal appliquait-il la règle de disponibilité quand il a fait cet
+     * acte (table des disponibilités tirée en entier) ? Faux : le serveur le
+     * tolère et rend ses articles disponibles. Un acte mis en file par un
+     * binaire antérieur lit faux, et c'est juste.
+     */
+    regleAssortiment: integer("regle_assortiment", { mode: "boolean" }).notNull().default(false),
+    /**
+     * Le terminal appliquait-il la règle de péremption (lots tirés en entier)
+     * quand il a fait cet acte ? Faux : le serveur tolère une vente qui prend
+     * un lot périmé ou une entrée périssable sans date. Même logique que
+     * `regleAssortiment`.
+     */
+    reglePeremption: integer("regle_peremption", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     index("outbox_state_idx").on(t.state),

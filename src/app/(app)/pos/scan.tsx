@@ -16,11 +16,16 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 import { useCallback, useRef, useState } from "react";
+import { motifIndisponible } from "@vente-facile/core";
 import { View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { router, useFocusEffect } from "expo-router";
 
-import { articleParCodeBarres, type ArticlePos } from "@/features/pos/catalogue";
+import {
+  articleConnuParCode,
+  articleParCodeBarres,
+  type ArticlePos,
+} from "@/features/pos/catalogue";
 import { useScanComptoir } from "@/features/pos/use-scan-comptoir";
 import { sessionOuverte } from "@/features/pos/caisse";
 import { usePanier } from "@/features/pos/panier";
@@ -80,6 +85,20 @@ export default function Scan() {
       return () => setAuPremierPlan(false);
     }, [])
   );
+  // Un code que rien ne porte ICI. S'il appartient à un article d'un autre
+  // entrepôt, on le dit sans rien proposer (décision 12) : le créer ferait un
+  // doublon de son code-barres.
+  const annoncerIntrouvable = useCallback(async (code: string) => {
+    const ailleurs = await articleConnuParCode(code);
+    if (ailleurs) {
+      setIntrouvable(null);
+      setMessage({ texte: motifIndisponible(ailleurs.name), ton: "refus" });
+      return;
+    }
+    setIntrouvable(code);
+    // La phrase du web, mot pour mot : deux surfaces, un seul vocabulaire.
+    setMessage({ texte: `Aucun article ne porte le code ${code}.`, ton: "refus" });
+  }, []);
   const dernierScan = useRef(0);
   const dernierCode = useRef<string | null>(null);
   const enCours = useRef(false);
@@ -99,10 +118,7 @@ export default function Scan() {
       setMessage(null);
       setScanne(article);
     },
-    surIntrouvable: (code) => {
-      setIntrouvable(code);
-      setMessage({ texte: `Aucun article ne porte le code ${code}.`, ton: "refus" });
-    },
+    surIntrouvable: (code) => void annoncerIntrouvable(code),
   });
 
   const surLecture = useCallback(async ({ data }: { data: string }) => {
@@ -117,9 +133,7 @@ export default function Scan() {
       const session = await sessionOuverte();
       const article = await articleParCodeBarres(data, session?.warehouseId ?? null);
       if (!article) {
-        setIntrouvable(data);
-        // La phrase du web, mot pour mot : deux surfaces, un seul vocabulaire.
-        setMessage({ texte: `Aucun article ne porte le code ${data}.`, ton: "refus" });
+        await annoncerIntrouvable(data);
         return;
       }
       setIntrouvable(null);
@@ -128,7 +142,7 @@ export default function Scan() {
     } finally {
       enCours.current = false;
     }
-  }, []);
+  }, [annoncerIntrouvable]);
 
   /** La saisie refermée : le temps mort repart de MAINTENANT, pas du scan. */
   const fermerSaisie = useCallback(() => {
@@ -257,7 +271,7 @@ export default function Scan() {
                 {message.texte}
               </Text>
               {introuvable ? (
-                <CreationDuCode code={introuvable} proposer={proposer} />
+                <CreationDuCode code={introuvable} entrepot={entrepot} proposer={proposer} />
               ) : null}
             </View>
           </View>
@@ -288,12 +302,15 @@ export default function Scan() {
  */
 function CreationDuCode({
   code,
+  entrepot,
   proposer,
 }: {
   code: string;
+  /** L'entrepôt de la caisse : l'article créé y naît disponible. */
+  entrepot: string | null;
   proposer: ReturnType<typeof usePropositionCreation>;
 }) {
-  const { action, dejaEnFile } = proposer(code, { scanne: true });
+  const { action, dejaEnFile } = proposer(code, { scanne: true, entrepot });
   if (dejaEnFile) {
     return (
       <Text variant="caption" className="mt-1 text-white">

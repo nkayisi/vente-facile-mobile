@@ -10,11 +10,12 @@ describe("la dérivation des noms de tables", () => {
     expect(tablesLocales().length).toBeGreaterThan(3);
   });
 
-  it("rend les 49 tables tirées, enfants compris", () => {
-    // 40 tables de tête au manifeste, plus les 9 enfants tirés imbriqués dans
-    // leur parent (`sale_items`, `payments`, `inventory_counts`,
+  it("rend les 50 tables tirées, enfants compris", () => {
+    // 41 tables de tête au manifeste (dont `product_availabilities`, la
+    // disponibilité des articles par entrepôt), plus les 9 enfants tirés
+    // imbriqués dans leur parent (`sale_items`, `payments`, `inventory_counts`,
     // `requisition_items`, `register_session_currency_balances`…).
-    expect(tablesTirees()).toHaveLength(49);
+    expect(tablesTirees()).toHaveLength(50);
   });
 
   it("nomme les tables qui portent l'argent", () => {

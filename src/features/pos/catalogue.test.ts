@@ -52,12 +52,21 @@ jest.mock("drizzle-orm", () => ({
 jest.mock("drizzle-orm/sqlite-core", () => ({ alias: () => ({}) }));
 jest.mock("@/sync", () => ({ enAttenteParType: jest.fn(async () => []) }));
 jest.mock("@/sync/state", () => ({ readState: jest.fn(async () => null) }));
+// La disponibilité : la table n'est « pas encore tirée » par défaut, comme au
+// premier lancement d'un terminal mis à jour. Un test la tire explicitement.
+jest.mock("@/data/assortiment", () => ({
+  borneComptoir: jest.fn(async () => undefined),
+  borneDisponible: jest.fn(async () => undefined),
+}));
 
 // Les deux lectures dont le contexte est tiré : on compte les appels, pas leur
 // contenu, qui est éprouvé par leurs propres suites.
 jest.mock("./verrou-inventaire", () => ({
   produitsVerrouilles: jest.fn(async () => new Map<string, string>()),
   arreteA: jest.fn(async () => null),
+}));
+jest.mock("@/data/peremption", () => ({
+  perimesParArticle: jest.fn(async () => new Map<string, number>()),
 }));
 jest.mock("./reserve-locale", () => ({
   reservesEnAttente: jest.fn(async () => new Map()),
@@ -67,6 +76,8 @@ jest.mock("./reserve-locale", () => ({
 import {
   chercherArticles, oublierLeContexte, versArticle, type Contexte,
 } from "./catalogue";
+import { borneComptoir, borneDisponible } from "@/data/assortiment";
+import { perimesParArticle } from "@/data/peremption";
 import { produitsVerrouilles } from "./verrou-inventaire";
 import { reservesEnAttente } from "./reserve-locale";
 
@@ -223,6 +234,28 @@ describe("verrou d'inventaire", () => {
   });
 });
 
+describe("la part périmée du stock", () => {
+  it("est transmise au noyau, qui la retire du vendable", () => {
+    const article = versArticle(LIGNE, ctx({ perimes: new Map([["p1", 7]]) }));
+    expect(article.stock_quantity).toBe(60);
+    expect(article.stock_expired).toBe(7);
+  });
+
+  it("une vente en file ne la réduit pas : elle sort des lots en date d'abord", () => {
+    const article = versArticle(
+      LIGNE,
+      ctx({ perimes: new Map([["p1", 7]]), reserve: new Map([["p1", { packages: 0, loose: 10 }]]) })
+    );
+    expect(article.stock_quantity).toBe(50);
+    expect(article.stock_expired).toBe(7);
+  });
+
+  it("vaut zéro sans lot périmé, et `null` sans ligne de stock", () => {
+    expect(versArticle(LIGNE, ctx()).stock_expired).toBe(0);
+    expect(versArticle({ ...LIGNE, _quantity: null }, ctx()).stock_expired).toBeNull();
+  });
+});
+
 describe("le contexte est MÉMORISÉ entre deux lectures", () => {
   /**
    * ┌────────────────────────────────────────────────────────────────────────┐
@@ -276,6 +309,29 @@ describe("le contexte est MÉMORISÉ entre deux lectures", () => {
     expect(lireLeVerrou).toHaveBeenCalledTimes(2);
   });
 
+  it("relit quand les LOTS bougent : un retrait change la part périmée", async () => {
+    const lireLesPerimes = perimesParArticle as jest.Mock;
+    lireLesPerimes.mockClear();
+    await chercherArticles({ warehouseId: "w1" });
+    for (const rappel of mockEcouteurs) rappel({ tableName: "stock_batches" });
+    await chercherArticles({ warehouseId: "w1" });
+
+    expect(lireLesPerimes).toHaveBeenCalledTimes(2);
+  });
+
+  it("relit le LENDEMAIN sans que la base ait bougé : un lot daté d'hier vient de périmer", async () => {
+    jest.useFakeTimers({ now: new Date(2026, 11, 9, 23, 59) });
+    try {
+      await chercherArticles({ warehouseId: "w1" });
+      jest.setSystemTime(new Date(2026, 11, 10, 0, 1));
+      await chercherArticles({ warehouseId: "w1" });
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(lireLeVerrou).toHaveBeenCalledTimes(2);
+  });
+
   it("ignore les tables dont le contexte ne dépend pas", async () => {
     await chercherArticles({ warehouseId: "w1" });
     // Le catalogue lui-même : un prix qui change se relit par la requête, pas
@@ -325,5 +381,30 @@ describe("la disponibilité des autres entrepôts", () => {
     expect(p1.ailleurs).toEqual([{ entrepotId: "w2", entrepot: "Réserve", disponible: 24 }]);
     // Demandée, et rien ailleurs : une liste VIDE, pas `null`.
     expect(p9.ailleurs).toEqual([]);
+  });
+});
+
+describe("le comptoir ne vend que ce qui est DISPONIBLE dans son entrepôt", () => {
+  // La borne elle-même (table tirée, retraits en file) vit dans
+  // `data/assortiment.ts` ; le comptoir n'a qu'à la DEMANDER pour la bonne
+  // caisse, et à ne jamais compter un ajout en file.
+  beforeEach(() => {
+    mockResultats.length = 0;
+    oublierLeContexte();
+    jest.mocked(borneComptoir).mockClear();
+    jest.mocked(borneDisponible).mockClear();
+  });
+
+  it("borne la recherche à l'entrepôt de la CAISSE, sans les ajouts en file", async () => {
+    mockResultats.push([LIGNE]);
+    await chercherArticles({ warehouseId: "w1" });
+    expect(borneComptoir).toHaveBeenCalledWith("w1");
+    expect(borneDisponible).not.toHaveBeenCalled();
+  });
+
+  it("ne borne pas une caisse SANS entrepôt, comme le serveur", async () => {
+    mockResultats.push([LIGNE]);
+    await chercherArticles({ warehouseId: null });
+    expect(borneComptoir).not.toHaveBeenCalled();
   });
 });

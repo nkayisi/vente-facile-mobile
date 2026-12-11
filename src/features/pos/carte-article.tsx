@@ -13,6 +13,7 @@
 import { View } from "react-native";
 
 import { formatQuantity, getPackaging } from "@vente-facile/core";
+import { quantitePerimee } from "@vente-facile/core/pos";
 
 import { casseDeTitre } from "@/data/casse";
 import { Icon, Pressable, Text, VignetteArticle, useFacteurTexte, useEchelleSysteme } from "@/ui";
@@ -81,6 +82,7 @@ export function CarteArticle({
   // └────────────────────────────────────────────────────────────────────────┘
   const etat = etatDeLaCarte(article, auPanier);
   const verrouille = etat === "verrouille";
+  const perime = quantitePerimee(article);
   const sansStock = etat === "aucun" || etat === "epuise";
   const cote = forme === "cote";
   const stock = libelleDuBandeau(article, cote);
@@ -168,6 +170,16 @@ export function CarteArticle({
             <Icon name="Lock" size={11} color="destructive" />
             <Text variant="caption" numberOfLines={1} className="min-w-0 flex-1 text-destructive">
               {`Inventaire ${article.verrou_inventaire}`}
+            </Text>
+          </View>
+        ) : null}
+        {/* Le périmé ne se vend pas : le serveur refuserait la vente après le
+            ticket. La carte le chiffre, l'encaissement le refuse. */}
+        {perime > 0 ? (
+          <View className="flex-row items-center gap-1">
+            <Icon name="AlertTriangle" size={11} color="destructive" />
+            <Text variant="caption" numeric numberOfLines={1} className="min-w-0 flex-1 text-destructive">
+              {`${formatQuantity(perime)} ${perime < 2 ? "périmé" : "périmés"}`}
             </Text>
           </View>
         ) : null}

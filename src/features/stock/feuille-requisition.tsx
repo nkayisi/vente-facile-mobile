@@ -27,10 +27,15 @@ import { chercherArticlesPourTransfert } from "@/data/articles";
 import { useLecture } from "@/data/live";
 import { lireNombre } from "@/data/nombres";
 import { lignesProposees, type LigneProposee } from "@/data/requisitions";
+import { useAssortimentTire } from "@/data/assortiment";
 import { garderBrouillon } from "@/features/brouillons/brouillon-feuille";
 import { CreationDepuisRecherche } from "@/features/inventaire/creation-depuis-recherche";
 import { usePropositionCreation } from "@/features/inventaire/use-proposition-creation";
 import { creerRequisition } from "@/features/stock/actes-requisition";
+import {
+  BandeauDisponibilite,
+  useDisponibiliteIci,
+} from "@/features/inventaire/disponibilite-ici";
 import {
   composerBordereau,
   filtrerAffichage,
@@ -120,9 +125,10 @@ export function FeuilleNouvelleRequisition({
         : Promise.resolve([] as LigneProposee[]),
     [entrepot, rupturesSeules]
   );
+  const tire = useAssortimentTire();
   const { donnees: proposition, chargement } = useLecture(chargerProposition, {
-    tables: ["stocks", "products"],
-    deps: [entrepot, rupturesSeules],
+    tables: ["stocks", "products", "product_availabilities"],
+    deps: [entrepot, rupturesSeules, tire],
   });
 
   // Le catalogue n'est lu QUE pendant que le panneau d'ajout est ouvert.
@@ -134,8 +140,8 @@ export function FeuilleNouvelleRequisition({
     [ajout, entrepot, termeAjout]
   );
   const { donnees: trouves } = useLecture(chargerCatalogue, {
-    tables: ["products", "stocks"],
-    deps: [ajout, entrepot, termeAjout],
+    tables: ["products", "stocks", "product_availabilities", "outbox_operations"],
+    deps: [ajout, entrepot, termeAjout, tire],
   });
 
   /**
@@ -171,6 +177,13 @@ export function FeuilleNouvelleRequisition({
 
   const retenues = lignesRetenues(bordereau);
   const refus = nombreDeRefus(bordereau);
+  // Une réquisition sur un article non disponible dans l'entrepôt est refusée
+  // par le serveur : on le dit avant l'envoi (décision 17).
+  const dispo = useDisponibiliteIci(
+    retenues.map((l) => l.produit),
+    entrepot
+  );
+  const nomEntrepot = accessibles.find((d) => d.id === entrepot)?.nom ?? null;
 
   /** Créer un article : la feuille garde sa saisie, se ferme, et se rouvrira. */
   const avantCreation = useCallback(() => {
@@ -184,7 +197,7 @@ export function FeuilleNouvelleRequisition({
   }, [entrepot, notes, rupturesSeules, lignes, onFermer]);
 
   const enregistrer = useCallback(async () => {
-    if (!entrepot || retenues.length === 0 || refus > 0) return;
+    if (!entrepot || retenues.length === 0 || refus > 0 || dispo.manquants.length > 0) return;
     setEnvoi(true);
     try {
       const { id, reference } = await creerRequisition({
@@ -195,7 +208,7 @@ export function FeuilleNouvelleRequisition({
           produit: l.produit,
           quantite: l.quantite,
         })),
-      });
+      }, { dependDe: dispo.dependances });
       toast.succes(`Réquisition ${reference} enregistrée. Elle partira à la prochaine synchronisation.`);
       onCree(id);
     } catch {
@@ -205,7 +218,7 @@ export function FeuilleNouvelleRequisition({
     } finally {
       setEnvoi(false);
     }
-  }, [entrepot, retenues, refus, notes, snapshot, toast, onCree]);
+  }, [entrepot, retenues, refus, dispo, notes, snapshot, toast, onCree]);
 
   if (choix) {
     return (
@@ -240,7 +253,9 @@ export function FeuilleNouvelleRequisition({
           {(trouves ?? []).length === 0 ? (
             termeAjout.trim() ? (
               <CreationDepuisRecherche
-                creation={proposer(termeAjout, { avant: avantCreation })}
+                creation={proposer(termeAjout, { avant: avantCreation, entrepot })}
+                terme={termeAjout}
+                entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
               />
             ) : (
               <Text variant="caption">
@@ -311,7 +326,9 @@ export function FeuilleNouvelleRequisition({
             fullWidth
             size="lg"
             onPress={() => void enregistrer()}
-            disabled={retenues.length === 0 || refus > 0 || !entrepot || envoi}
+            disabled={
+              retenues.length === 0 || refus > 0 || !entrepot || envoi || dispo.manquants.length > 0
+            }
           >
             {envoi ? "Enregistrement…" : "Enregistrer la demande"}
           </Button>
@@ -342,6 +359,12 @@ export function FeuilleNouvelleRequisition({
             }
           />
         </FormField>
+
+        <BandeauDisponibilite
+          articles={retenues.map((l) => ({ id: l.produit, nom: l.nom }))}
+          entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
+          etat={dispo}
+        />
 
         {!entrepot ? (
           /**

@@ -37,6 +37,18 @@ const CONSEILS: Record<string, string> = {
     "L'élément visé n'existe plus, ou n'est plus dans votre périmètre. S'il s'agit d'un doublon, abandonnez cette opération.",
   reserve_au_proprietaire:
     "Seul le propriétaire peut faire cette modification. Demandez-la-lui, puis abandonnez cette opération.",
+  article_indisponible:
+    "Cet article n'est pas disponible dans cet entrepôt. Rendez-le disponible depuis sa fiche, ou demandez-le au gérant, puis refaites l'opération.",
+  gestion_assortiment_refusee:
+    "Vous ne gérez pas la disponibilité des articles dans cet entrepôt. Demandez-le au propriétaire ou au gérant, puis abandonnez cette opération.",
+  lot_perime:
+    "Une partie de ce stock est périmée et ne se vend pas. Retirez les lots périmés depuis Péremptions, puis refaites la vente sur ce qui reste.",
+  lot_insuffisant:
+    "Ce lot ne contenait plus assez quand le serveur a reçu l'opération. Ouvrez Péremptions pour voir ce qu'il reste, puis refaites l'opération.",
+  date_peremption_requise:
+    "Cet article est périssable : refaites l'entrée en indiquant sa date de péremption.",
+  date_peremption_passee:
+    "La date de péremption indiquée était déjà passée : une marchandise périmée ne s'entre pas en stock. Refaites l'entrée avec la bonne date.",
 };
 
 /**
@@ -58,11 +70,42 @@ const CONSEIL_ADMINISTRATION =
 
 for (const code of ADMINISTRATION_ENTREPOT) CONSEILS[code] = CONSEIL_ADMINISTRATION;
 
+/**
+ * Les mêmes codes, sur le RETRAIT d'un article d'un entrepôt : ce n'est pas
+ * l'entrepôt qu'on modifie, c'est l'article qui y reste engagé. Le conseil de
+ * l'administration enverrait au back-office pour rien.
+ */
+const BLOCAGES_DE_RETRAIT = [
+  "stock_restant",
+  "stock_reserve",
+  "transfert_en_route",
+  "inventaire_en_cours",
+  // Un document encore ouvert qui attend l'article dans cet entrepôt : le
+  // retrait le ferait refuser plus tard, devant le fournisseur ou le client.
+  "commande_ouverte",
+  "reception_en_attente",
+  "ajustement_en_attente",
+  "devis_ouvert",
+  "requisition_ouverte",
+] as const;
+
+const CONSEIL_RETRAIT =
+  "L'article est encore engagé dans cet entrepôt : traitez le motif ci-dessus, puis retirez-le de nouveau depuis sa fiche.";
+
 /** Le geste à proposer pour ce code, ou `null` si on n'en connaît aucun. */
-export function conseilDuRefus(code: string | null | undefined): string | null {
+export function conseilDuRefus(
+  code: string | null | undefined,
+  acte?: string | null
+): string | null {
   if (!code) return null;
+  if (acte === "product.withdraw" && (BLOCAGES_DE_RETRAIT as readonly string[]).includes(code)) {
+    return CONSEIL_RETRAIT;
+  }
   return CONSEILS[code] ?? null;
 }
 
 /** Les codes qui ont un conseil : exposés pour le garde-fou. */
 export const CODES_CONSEILLES: readonly string[] = Object.keys(CONSEILS);
+
+/** Les codes qui bloquent un RETRAIT d'article : exposés pour le garde-fou. */
+export const CODES_DE_RETRAIT: readonly string[] = BLOCAGES_DE_RETRAIT;

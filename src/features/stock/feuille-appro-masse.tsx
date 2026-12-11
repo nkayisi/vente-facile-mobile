@@ -29,9 +29,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 
-import { formatUnitQuantity, roundQuantity } from "@vente-facile/core";
+import { exigerDatePeremption, formatUnitQuantity, roundQuantity } from "@vente-facile/core";
 
 import { accord, pluriel } from "@/data/accord";
+import { jourISO } from "@/data/dates";
 import { useMonnaie } from "@/data/devises";
 import { useLecture } from "@/data/live";
 import { lireNombre, type LectureNombre } from "@/data/nombres";
@@ -39,9 +40,14 @@ import { categoriesPourFiltre } from "@/data/categories";
 import { sousArbre } from "@/data/categories-arbre";
 import { niveauxDeStock, type LigneNiveau } from "@/data/stock-niveaux";
 import { TYPE_MOUVEMENT_STOCK, typesSaisissables } from "@/data/types-mouvement";
+import { useAssortimentTire } from "@/data/assortiment";
 import { creerLivraison, type SaisieMouvement } from "@/features/stock/actes";
 import { garderBrouillon } from "@/features/brouillons/brouillon-feuille";
 import { CreationDepuisRecherche } from "@/features/inventaire/creation-depuis-recherche";
+import {
+  BandeauDisponibilite,
+  useDisponibiliteIci,
+} from "@/features/inventaire/disponibilite-ici";
 import { usePropositionCreation } from "@/features/inventaire/use-proposition-creation";
 import { BlocCanal } from "@/features/stock/bloc-canal";
 import {
@@ -295,9 +301,10 @@ export function FeuilleApproMasse({
         : Promise.resolve([]),
     [panneauMultiple, entrepot, recherche]
   );
+  const tire = useAssortimentTire();
   const { donnees: lesArticles } = useLecture(chargerArticles, {
-    tables: ["products", "stocks"],
-    deps: [panneauMultiple, entrepot, recherche],
+    tables: ["products", "stocks", "product_availabilities", "outbox_operations"],
+    deps: [panneauMultiple, entrepot, recherche, tire],
   });
 
   const majSaisie = (id: string, patch: Partial<Saisie>) =>
@@ -357,6 +364,16 @@ export function FeuilleApproMasse({
    * le catalogue n'a pas de devise - donc il n'y a rien à ventiler. Sommer des
    * devises serait précisément ce que la doctrine interdit partout ailleurs.
    */
+  // La feuille ne porte que des articles disponibles dans l'entrepôt, ou
+  // rendus disponibles par un geste encore en file : la livraison DÉPEND de
+  // ce geste. Un article retiré depuis la préparation est nommé, et l'envoi
+  // fermé (le serveur refuserait tout le bon).
+  const nomEntrepot = depots?.find((d) => d.id === entrepot)?.nom ?? null;
+  const dispo = useDisponibiliteIci(
+    retenues.map((r) => r.ligne.produitId),
+    entrepot ?? null
+  );
+
   const cadran = useMemo(() => {
     let unites = 0;
     let valeur = 0;
@@ -374,15 +391,18 @@ export function FeuilleApproMasse({
   }, [retenues]);
 
   const envoyer = async () => {
-    if (!entrepot || retenues.length === 0) return;
+    if (!entrepot || retenues.length === 0 || dispo.manquants.length > 0) return;
     setEnvoi(true);
     try {
-      await creerLivraison({
-        entrepot,
-        type,
-        notes: notes.trim() || undefined,
-        lignes: retenues.map((r) => r.saisie),
-      });
+      await creerLivraison(
+        {
+          entrepot,
+          type,
+          notes: notes.trim() || undefined,
+          lignes: retenues.map((r) => r.saisie),
+        },
+        { dependDe: dispo.dependances }
+      );
       toast.succes(`${pluriel(retenues.length, "entrée mise", "entrées mises")} en file`);
       onCree();
     } catch {
@@ -448,6 +468,26 @@ export function FeuilleApproMasse({
     }).length;
   }, [feuille, saisies]);
 
+  /**
+   * Les lignes reçues d'un article PÉRISSABLE sans date valable.
+   *
+   * Le serveur refuse la livraison ENTIÈRE pour une seule de ces lignes : le
+   * dire avant l'envoi, sur la ligne, plutôt qu'en quarantaine.
+   */
+  const aujourdhui = jourISO(new Date());
+  const refusDeDate = useMemo(() => {
+    const refus = new Map<string, string>();
+    for (const r of retenues) {
+      const verdict = exigerDatePeremption({
+        perissable: r.ligne.perissable,
+        peremption: r.saisie.peremption ?? null,
+        aujourdhui,
+      });
+      if (verdict) refus.set(r.ligne.produitId, verdict.message);
+    }
+    return refus;
+  }, [retenues, aujourdhui]);
+
   const motifFerme = !can("stock_movements.create")
     ? "Vous n'avez pas le droit d'enregistrer une entrée de stock."
     : !entrepot
@@ -469,6 +509,11 @@ export function FeuilleApproMasse({
             {/* ⚠ UN REFUS CONDAMNE TOUTE LA LIVRAISON : une moitié de bon
             enregistrée est pire que rien, et c'est pourquoi le serveur écrit
             tout d'un bloc. On le DIT avant l'envoi. */}
+            <BandeauDisponibilite
+              articles={retenues.map((r) => ({ id: r.ligne.produitId, nom: r.ligne.produit }))}
+              entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
+              etat={dispo}
+            />
             <Text variant="caption">
               Tout part d&apos;un bloc : si une ligne est refusée, rien
               n&apos;entre en stock.
@@ -476,13 +521,24 @@ export function FeuilleApproMasse({
             <Button
               fullWidth
               onPress={envoyer}
-              disabled={retenues.length === 0 || illisibles > 0 || envoi}
+              disabled={
+                retenues.length === 0 ||
+                illisibles > 0 ||
+                refusDeDate.size > 0 ||
+                dispo.manquants.length > 0 ||
+                envoi
+              }
               loading={envoi}
             >
               {retenues.length > 0
                 ? `Enregistrer ${pluriel(retenues.length, "entrée", "entrées")}`
                 : "Enregistrer"}
             </Button>
+            {refusDeDate.size > 0 ? (
+              <Text variant="caption" className="text-destructive">
+                {`${pluriel(refusDeDate.size, "article périssable attend", "articles périssables attendent")} une date de péremption valable.`}
+              </Text>
+            ) : null}
             {illisibles > 0 ? (
               <Text variant="caption">
                 {`${pluriel(illisibles, "ligne porte", "lignes portent")} une quantité illisible : ${accord(illisibles, "corrigez-la, sinon elle n'entrera", "corrigez-les, sinon elles n'entreront")} pas en stock.`}
@@ -529,7 +585,9 @@ export function FeuilleApproMasse({
           />
           {(lesArticles ?? []).length === 0 && recherche.trim() ? (
             <CreationDepuisRecherche
-              creation={proposer(recherche, { avant: avantCreation })}
+              creation={proposer(recherche, { avant: avantCreation, entrepot })}
+              terme={recherche}
+              entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
             />
           ) : (
             <ListeChoixMultiple
@@ -676,15 +734,12 @@ export function FeuilleApproMasse({
                       <FormField
                         label="Date de péremption"
                         required={ligne.perissable}
-                        hint={
-                          ligne.perissable
-                            ? "Ce produit est périssable : le serveur l'exige."
-                            : undefined
-                        }
+                        error={refusDeDate.get(ligne.produitId)}
                       >
                         <ChampDate
                           valeur={s.peremption}
                           onChange={(v) => majSaisie(ligne.produitId, { peremption: v })}
+                          minimum={aujourdhui}
                           placeholder="Aucune"
                           accessibilityLabel={`Date de péremption de ${ligne.produit}`}
                         />

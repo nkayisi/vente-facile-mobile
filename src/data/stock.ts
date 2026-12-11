@@ -11,7 +11,8 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
-import { products, stockLocations, stocks, warehouses } from "@/db/schema";
+import { productAvailabilities, products, stockLocations, stocks, warehouses } from "@/db/schema";
+import { assortimentTire, conditionLigneDisponible } from "@/data/assortiment";
 import { etatDuRayon } from "@/data/etats-stock";
 import { conditionEntrepot } from "@/data/perimetre-sql";
 import type { PorteeEntrepot } from "@/features/perimetre/filtre-perimetre";
@@ -218,6 +219,11 @@ export interface DetailEntrepot extends EntrepotResume {
   unitesAuTotal: number;
   stockBas: number;
   enRupture: number;
+  /**
+   * Les articles DISPONIBLES ici, avec ou sans stock ; `null` tant que la
+   * table n'est pas tirée en entier (jamais un zéro inventé).
+   */
+  disponibles: number | null;
 }
 
 /**
@@ -231,16 +237,32 @@ export async function detailEntrepot(id: string): Promise<DetailEntrepot | null>
   const [w] = await db.select().from(warehouses).where(eq(warehouses.id, id)).limit(1);
   if (!w) return null;
 
-  const lignes = await db
-    .select({
-      quantity: stocks.quantity,
-      avgCost: stocks.avgCost,
-      costPrice: products.costPrice,
-      reorderPoint: products.reorderPoint,
-    })
-    .from(stocks)
-    .leftJoin(products, eq(products.id, stocks.productId))
-    .where(eq(stocks.warehouseId, id));
+  // Une ligne laissée à zéro par un article retiré d'ici ne compte plus,
+  // comme au serveur (`q_ligne_disponible`).
+  const tiree = await assortimentTire();
+  const [lignes, [dispo]] = await Promise.all([
+    db
+      .select({
+        quantity: stocks.quantity,
+        avgCost: stocks.avgCost,
+        costPrice: products.costPrice,
+        reorderPoint: products.reorderPoint,
+      })
+      .from(stocks)
+      .leftJoin(products, eq(products.id, stocks.productId))
+      .where(and(eq(stocks.warehouseId, id), tiree ? conditionLigneDisponible() : undefined)),
+    tiree
+      ? db
+          .select({ n: sql<number>`count(*)` })
+          .from(productAvailabilities)
+          .where(
+            and(
+              eq(productAvailabilities.warehouseId, id),
+              eq(productAvailabilities.isDeleted, false)
+            )
+          )
+      : Promise.resolve([null]),
+  ]);
 
   let valeur = 0;
   let unites = 0;
@@ -268,6 +290,7 @@ export async function detailEntrepot(id: string): Promise<DetailEntrepot | null>
     unitesAuTotal: unites,
     stockBas: bas,
     enRupture: rupture,
+    disponibles: dispo ? Number(dispo.n) : null,
   };
 }
 

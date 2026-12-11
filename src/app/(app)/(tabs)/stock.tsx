@@ -172,6 +172,14 @@ export default function Stock() {
             icon="ShoppingBasket"
             accent="chart2"
           />
+          <ActionTile
+            forme="grille"
+            href="/peremption"
+            title="Péremptions"
+            description="Lots périmés et à surveiller"
+            icon="CalendarCheck"
+            accent="chart3"
+          />
         </Grille>
       </View>
 

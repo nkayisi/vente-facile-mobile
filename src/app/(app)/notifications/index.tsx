@@ -222,7 +222,11 @@ export default function Notifications() {
  * inconnue ne mène NULLE PART plutôt que vers un écran au hasard.
  */
 function chemintDuTerminal(destination: string): string | null {
+  // La requête suit (`?lot=…` d'une alerte de péremption) : elle désigne
+  // l'élément à ouvrir, et les deux écrans la lisent de la même façon.
+  const [chemin = "", requete] = destination.split("?");
   const table: Record<string, string> = {
+    "/dashboard/stock/peremptions": "/peremption",
     "/dashboard/stock/stock-levels": "/rayon",
     "/dashboard/stock/movements": "/mouvement",
     "/dashboard/stock/transfers": "/transfert",
@@ -231,5 +235,7 @@ function chemintDuTerminal(destination: string): string | null {
     "/dashboard/cashbook/expenses": "/depense",
     "/dashboard/subscription": "/abonnement",
   };
-  return table[destination] ?? null;
+  const route = table[chemin];
+  if (!route) return null;
+  return requete ? `${route}?${requete}` : route;
 }

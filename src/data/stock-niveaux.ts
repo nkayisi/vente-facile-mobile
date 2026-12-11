@@ -17,8 +17,10 @@
  * vente** (`availableSplit` de `@vente-facile/core`) : ce qui s'affiche comme
  * disponible est exactement ce que le comptoir acceptera.
  *
- * **Le filtre `bas` reprend le critère de l'action `low-stock` du serveur.**
- * S'en écarter ferait diverger l'écran de la liste qui le déclenche.
+ * **Les filtres d'état reprennent ceux de `/stocks/` du serveur** : `bas` est
+ * `status=low_only`, `rupture` est `out`, `ok` est `healthy`, et `alerte` est
+ * `low` (ruptures comprises). S'en écarter ferait diverger l'écran du document
+ * qu'il exporte.
  */
 import { and, asc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -36,6 +38,7 @@ import {
   type EtatStock,
   type FiltreEtatStock,
 } from "@/data/etats-stock";
+import { assortimentTire, borneDisponible, conditionLigneDisponible } from "@/data/assortiment";
 import { db } from "@/db/client";
 import { imageArticle, pendingProductPhotos, photoEnAttente } from "@/data/image-article";
 import { brands, categories, products, stocks, units, warehouses } from "@/db/schema";
@@ -298,8 +301,18 @@ export async function niveauxDeStock(
   const uniteContenant = alias(units, "unite_contenant");
 
   const parCatalogue = Boolean(f.catalogueEntier && f.entrepot);
+  // La disponibilité, une fois la table tirée en entier : par le catalogue,
+  // seuls les articles DISPONIBLES dans l'entrepôt (une entrée sur un autre est
+  // refusée) ; par le stock, seules les lignes d'un article disponible dans
+  // leur entrepôt, comme le serveur.
+  const disponibilite = parCatalogue
+    ? await borneDisponible(f.entrepot ?? null)
+    : (await assortimentTire())
+      ? conditionLigneDisponible()
+      : undefined;
 
   const conditions = [
+    disponibilite,
     // Par le catalogue, l'entrepôt est dans la JOINTURE : le mettre ici
     // écarterait précisément les articles qui n'y ont pas encore de ligne.
     !parCatalogue ? conditionEntrepot(stocks.warehouseId, f) : undefined,
@@ -505,6 +518,8 @@ export interface DetailNiveau extends LigneNiveau {
   uniteDetail: string | null;
   /** Nom du contenant : casier, carton… Null si le produit n'en a pas. */
   uniteContenant: string | null;
+  /** La variante du rayon : ses lots ne comptent que pour elle. */
+  variantId: string | null;
   emplacement: string | null;
   dernierMouvement: Date | null;
   dernierComptage: Date | null;
@@ -610,6 +625,7 @@ export async function detailNiveau(id: string): Promise<DetailNiveau | null> {
     prixVenteGros: prixOuNull(l.wholesalePrice),
     perissable: Boolean(l.perissable),
     sansLigneDeStock: false,
+    variantId: s.variantId ?? null,
     emplacement: null,
     dernierMouvement: s.lastMovementAt ?? null,
     dernierComptage: s.lastCountedAt ?? null,

@@ -3930,3 +3930,47 @@ describe("les cibles tactiles passent par leur propriétaire", () => {
     );
   });
 });
+
+describe("personne ne surveille `sync_state` pour savoir si une table est tirée", () => {
+  // Le tirage écrit dans `sync_state` à chaque page de CHAQUE table : un écran
+  // qui la surveille se relit des centaines de fois par cycle. « La table des
+  // disponibilités est-elle tirée ? » passe par `useAssortimentTire`, qui ne
+  // réveille que quand la réponse change. Seul l'écran Synchronisation, qui
+  // AFFICHE l'état de chaque table, a une raison de la surveiller.
+  const PERMIS = [join("app", "(app)", "appareil", "synchronisation.tsx")];
+
+  it("aucune liste de tables surveillées ne nomme `sync_state`", () => {
+    const balayes = fichiers(RACINE);
+    expect(balayes.length).toBeGreaterThan(200);
+    const fautifs = balayes
+      .map((f) => relative(RACINE, f))
+      .filter((rel) => !PERMIS.includes(rel) && !rel.startsWith(join("db", "schema")))
+      .filter((rel) => /"sync_state"/.test(sansCommentaires(readFileSync(join(RACINE, rel), "utf8"))))
+      .filter((rel) => rel !== join("data", "assortiment-tire.ts"));
+    expect(fautifs).toEqual([]);
+  });
+});
+
+describe("les lots et leurs dates de péremption", () => {
+  it("un seul fichier lit `stockBatches` : la date d'un lot ne se lit pas ailleurs", () => {
+    // La date d'un lot est rangée en minuit UTC. La lire ailleurs, c'est risquer
+    // `new Date(...)` en heure locale, donc un lot périmé un jour trop tôt ou
+    // trop tard, sur le comptoir qui en refuse la vente.
+    const tous = fichiers(RACINE);
+    expect(tous.length).toBeGreaterThan(200);
+    const lecteurs = tous
+      .map((f) => relative(RACINE, f))
+      .filter((rel) => !rel.startsWith(join("db", "schema")))
+      .filter((rel) => /\bstockBatches\b/.test(sansCommentaires(readFileSync(join(RACINE, rel), "utf8"))));
+    expect(lecteurs).toEqual([join("data", "peremption.ts")]);
+  });
+
+  it("aucune requête SQL brute ne lit `stock_batches` hors de ce même fichier", () => {
+    const fautifs = fichiers(RACINE)
+      .map((f) => relative(RACINE, f))
+      .filter((rel) => !rel.startsWith(join("db", "schema")) && !rel.startsWith(join("db", "tables")))
+      .filter((rel) => rel !== join("data", "peremption.ts"))
+      .filter((rel) => /\bfrom\s+stock_batches\b|\bjoin\s+stock_batches\b/i.test(sansCommentaires(readFileSync(join(RACINE, rel), "utf8"))));
+    expect(fautifs).toEqual([]);
+  });
+});

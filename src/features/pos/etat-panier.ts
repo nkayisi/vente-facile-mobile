@@ -374,15 +374,43 @@ export function verrousDuPanier(
  */
 export function rupturesDuPanier(
   lignes: LignePanier[],
-  verrousVivants?: ReadonlyMap<string, string> | null
+  verrousVivants?: ReadonlyMap<string, string> | null,
+  indisponibles?: ReadonlySet<string> | null,
+  perimesVivants?: ReadonlyMap<string, number> | null
 ): Rupture[] {
-  return lignesEnRupture(lignes, { verrous: verrousDuPanier(lignes, verrousVivants) });
+  return lignesEnRupture(avecPerimesVivants(lignes, perimesVivants), {
+    verrous: verrousDuPanier(lignes, verrousVivants),
+    // Les articles du panier qui ne sont plus DISPONIBLES dans l'entrepôt de
+    // la caisse, relus en base : le serveur refuserait la vente entière.
+    indisponibles: indisponibles ?? undefined,
+  });
+}
+
+/**
+ * La part PÉRIMÉE relue en base remplace celle de l'article tel qu'il était à
+ * la mise au panier : un lot retiré, une vente poussée ou un lot qui a passé
+ * sa date entre-temps changent ce qui se vend.
+ *
+ * `null` : rien de relu (panier vide, aucun entrepôt), l'article fait foi.
+ */
+function avecPerimesVivants(
+  lignes: LignePanier[],
+  perimesVivants?: ReadonlyMap<string, number> | null
+): LignePanier[] {
+  if (!perimesVivants) return lignes;
+  return lignes.map((l) =>
+    l.product.stock_quantity === null
+      ? l
+      : { ...l, product: { ...l.product, stock_expired: perimesVivants.get(l.product.id) ?? 0 } }
+  );
 }
 
 /** Les phrases qui ferment « Encaisser », une par ligne en cause. */
 export function motifsEncaissement(
   lignes: LignePanier[],
-  verrousVivants?: ReadonlyMap<string, string> | null
+  verrousVivants?: ReadonlyMap<string, string> | null,
+  indisponibles?: ReadonlySet<string> | null,
+  perimesVivants?: ReadonlyMap<string, number> | null
 ): string[] {
-  return rupturesDuPanier(lignes, verrousVivants).map((r) => r.raison);
+  return rupturesDuPanier(lignes, verrousVivants, indisponibles, perimesVivants).map((r) => r.raison);
 }

@@ -32,28 +32,48 @@ publication, et ce qu'on envoie aux marchands.
 
 ---
 
-## Prochaine version (pas encore compilée) · le bénéfice, le bilan de caisse, le texte
+## 3.3.0 (`versionCode` 15, pas encore compilée) · les articles par entrepôt, les péremptions, le bénéfice, le bilan de caisse
 
-⚠ **Le numéro (3.3.0, `versionCode` 15) se fixe à la compilation**, dans `app.config.ts` :
-`pnpm verifier:version` refuse un `versionCode` qui ne monte pas. Cette note couvre les trois
-lots livrés depuis la 3.2.0 et jamais compilés.
+Le numéro est posé dans `app.config.ts` ; `pnpm verifier:version` refuse un `versionCode` qui ne
+monte pas. Cette note couvre les cinq lots livrés depuis la 3.2.0 et jamais compilés.
 
-### Français (`fr-FR`) · 433 caractères
+### Français (`fr-FR`) · 491 caractères
 
 ```
 Vente Facile 3.3
 
-• Bénéfice : une dépense ne touche plus le bénéfice brut, et seules les charges payées réduisent le bénéfice net.
-• Chaque catégorie de dépense a sa nature : charge, achat de marchandises, retrait du propriétaire ou équipement.
+• Chaque entrepôt a ses articles : un article ne se vend et ne se stocke que là où il est disponible.
+• Péremptions : lots datés, alertes, et le périmé ne se vend plus.
+• Bénéfice : seules les charges payées réduisent le net.
+• Chaque dépense a sa nature : charge, achat, retrait ou équipement.
 • Les ventes à crédit comptent au tableau de bord, les retours en sont déduits.
 • Bilan de caisse : actif, passif et synthèse.
-• Texte plus grand, boutons et menus plus faciles à toucher.
+• Texte plus grand, boutons plus faciles à toucher.
 ```
 
 ### Ce que porte cette version
 
 Référence interne, pas du texte de magasin.
 
+- **Les dates de péremption** (session du 2026-12-09) : un écran Péremptions (périmés, bientôt,
+  sans date, tous les lots) où l'on retire un lot périmé, renseigne les dates d'une marchandise
+  sans date, ou corrige un lot, hors ligne ; la section Lots de la fiche d'un rayon ; deux
+  alertes au tableau de bord. Le comptoir ferme « Encaisser » sur une quantité qui toucherait
+  un lot périmé, comme le serveur (`lot_perime`). Un article se marque « Périssable » à sa
+  création ; ses entrées exigent alors une date, jamais passée. Fenêtre d'alerte réglée par
+  l'établissement. Migration locale `0021` (marque d'acte `regle_peremption`, fenêtre). ⚠ Un
+  terminal 3.2.0 ne marque pas ses actes : le serveur les tolère (périmé vendu en dernier, entrée
+  sans date acceptée), et c'est tracé.
+- **Les articles par entrepôt** (session du 2026-12-09) : un article n'est disponible que là où
+  on l'a rendu disponible, avec ou sans stock. Le comptoir, les recherches et les feuilles de
+  stock ne proposent que les disponibles de leur entrepôt ; un article qui existe ailleurs le
+  dit, sans proposer de le recréer. Fiche article (section Disponibilité), articles d'un
+  entrepôt (ajouter, retirer, copier), entrepôts à l'import et à la création. Nouvelle table
+  tirée `product_availabilities` (migration locale `0019`), déclarée par la capacité
+  `assortiment` : la règle ne s'applique qu'une fois la table tirée en entier. ⚠ **Ordre** :
+  serveur et web d'abord, ce binaire ensuite, puis `android_minimum_version` à `3.3.0` une fois
+  diffusé ; entre-temps, un terminal 3.2.0 montre tout le catalogue, et ses ventes d'un article
+  indisponible partent en « Opérations à corriger ».
 - **Le bénéfice** (session du 2026-12-08) : le brut du tableau de bord est celui des rapports
   (CA hors taxe après remises et retours, moins le coût des articles vendus ; toute vente émise,
   crédit compris, ventes en file comprises) ; l'onglet Bénéfices sépare brut, charges payées par

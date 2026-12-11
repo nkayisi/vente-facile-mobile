@@ -13,6 +13,7 @@ import * as Crypto from "expo-crypto";
 import { desc, eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
+import { indisponiblesAuComptoir } from "@/data/assortiment";
 import { parkedCarts } from "@/db/schema";
 
 import { articlesParIds } from "./catalogue";
@@ -117,13 +118,17 @@ export async function reprendre(
     };
   }
 
-  const articles = await articlesParIds(
-    contenu.lignes.map((l) => l.productId),
-    warehouseId
-  );
+  const ids = contenu.lignes.map((l) => l.productId);
+  const [articles, indisponibles] = await Promise.all([
+    articlesParIds(ids, warehouseId),
+    // Un article retiré de cet entrepôt depuis que le panier a été rangé : la
+    // ligne revient, et l'encaissement dit pourquoi il est fermé.
+    warehouseId ? indisponiblesAuComptoir(ids, warehouseId) : Promise.resolve(null),
+  ]);
   const { lignes, ecartees, prixChanges, nonEncaissables } = restaurerLignes(
     contenu,
-    articles
+    articles,
+    indisponibles
   );
 
   const client = contenu.clientId ? await clientParId(contenu.clientId) : null;

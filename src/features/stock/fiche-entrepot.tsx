@@ -16,6 +16,7 @@ import { formatPrice, formatQuantity } from "@vente-facile/core";
 
 import { useLecture } from "@/data/live";
 import { detailEntrepot } from "@/data/stock";
+import { useAssortimentTire } from "@/data/assortiment";
 import {
   Flux,
   AppBar, Badge, Button, Card, CardHeader, EmptyState, Screen, Spinner,
@@ -24,13 +25,14 @@ import {
   useSortieDeFiche,
 } from "@/ui";
 
-const TABLES = ["warehouses", "stocks", "products"];
+const TABLES = ["warehouses", "stocks", "products", "product_availabilities"];
 
 export function FicheEntrepot() {
   const id = useIdDeFiche();
   const sortir = useSortieDeFiche();
   const charger = useCallback(() => detailEntrepot(id), [id]);
-  const { donnees: e, chargement } = useLecture(charger, { tables: TABLES, deps: [id] });
+  const tire = useAssortimentTire();
+  const { donnees: e, chargement } = useLecture(charger, { tables: TABLES, deps: [id, tire] });
 
   if (chargement && !e) {
     return (
@@ -104,6 +106,27 @@ export function FicheEntrepot() {
             « Unités au total » additionne des unités de produits différents : elle
             mesure un volume, pas un nombre de contenants.
           </Text>
+
+          {e.disponibles !== null ? (
+            <Card>
+              <CardHeader
+                title="Articles disponibles"
+                right={
+                  <Text variant="caption" numeric>
+                    {formatQuantity(e.disponibles)}
+                  </Text>
+                }
+              />
+              <Button
+                variant="outline"
+                fullWidth
+                leftIcon="Package"
+                onPress={() => router.push({ pathname: "/entrepot/articles", params: { id } })}
+              >
+                Voir les articles
+              </Button>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader title="Réglages" />

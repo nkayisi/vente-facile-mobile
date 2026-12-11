@@ -394,11 +394,18 @@ export function ListeChoixMultiple({
   valeurs,
   onBasculer,
   messageVide,
+  toutSelectionner,
 }: {
   options: OptionSelect[];
   valeurs: string[];
   onBasculer: (valeur: string) => void;
   messageVide?: string;
+  /**
+   * Une première ligne qui coche ou décoche tout. Son libellé dit ce qu'elle
+   * fera (« Tout sélectionner » / « Tout désélectionner ») ; elle n'est rendue
+   * qu'au-delà d'une option, où elle ne ferait que doubler l'unique case.
+   */
+  toutSelectionner?: { libelle: string; coche: boolean; onBasculer: () => void };
 }) {
   // Une liste vide DIT pourquoi : un groupe sans rien dedans se lit comme un
   // chargement qui n'a pas abouti.
@@ -408,13 +415,22 @@ export function ListeChoixMultiple({
 
   const choisies = new Set(valeurs);
 
+  const avecTout = toutSelectionner && options.length > 1;
+
   return (
     <View className="overflow-hidden rounded-xl border border-border">
+      {avecTout ? (
+        <ListItem
+          title={toutSelectionner.libelle}
+          trailing={<CaseACocher coche={toutSelectionner.coche} />}
+          onPress={toutSelectionner.onBasculer}
+        />
+      ) : null}
       {options.map((o, i) => {
         const active = choisies.has(o.valeur);
         return (
           <Fragment key={o.valeur}>
-            {i > 0 ? <Divider /> : null}
+            {i > 0 || avecTout ? <Divider /> : null}
             <ListItem
               title={o.label}
               subtitle={o.detail}

@@ -22,12 +22,14 @@
  */
 import {
   blendedUnitCost,
+  exigerDatePeremption,
   formatUnitQuantity,
   pluralizeUnit,
   toBaseQuantity,
   type Packaging,
 } from "@vente-facile/core";
 
+import { jourISO } from "@/data/dates";
 import { estEntreeValorisee } from "@/data/types-mouvement";
 
 /** L'état du formulaire au moment de valider, déjà LU (`lireNombre` a servi). */
@@ -70,6 +72,13 @@ export interface SaisieMouvement {
    * parce qu'elle est un nombre, elle EST une chaîne.
    */
   peremption?: string;
+  /**
+   * Le LOT pris exactement par une sortie (`expired`, `damage`,
+   * `adjustment_out`, `return_out`). Sans lui, le serveur sort dans son ordre.
+   */
+  lot?: string;
+  /** La variante du lot désigné : le serveur refuse un lot d'une autre. */
+  variante?: string | null;
   /** Reporte les prix saisis sur la FICHE produit. Exige `products.edit`. */
   reporterLesPrix?: boolean;
   prixDetail?: number;
@@ -99,6 +108,8 @@ export function corpsJsonDuMouvement(saisie: SaisieMouvement): Record<string, un
     // Une date voyage TELLE QUELLE : la passer par `String()` marcherait, mais
     // laisserait croire qu'elle est du même genre que les décimales.
     ...(saisie.peremption != null ? { expiry_date: saisie.peremption } : {}),
+    ...(saisie.lot != null ? { batch: saisie.lot } : {}),
+    ...(saisie.variante ? { variant: saisie.variante } : {}),
     // Un BOOLÉEN, pas la chaîne « true » : `BooleanField` de DRF accepte les
     // deux, mais le corps est relu par un humain en quarantaine.
     ...(saisie.reporterLesPrix ? { update_product_prices: true } : {}),
@@ -125,7 +136,10 @@ function positif(v: number | null): number | null {
  * Le bouton reste pressable : un appui doit RÉPONDRE par un message plutôt que
  * de ne rien faire, défaut que ce dépôt a déjà corrigé deux fois.
  */
-export function verifierLaSaisie(s: SaisieFormulaireMouvement): ErreursMouvement {
+export function verifierLaSaisie(
+  s: SaisieFormulaireMouvement,
+  aujourdhui: string = jourISO(new Date())
+): ErreursMouvement {
   const erreurs: ErreursMouvement = {};
   const contenants = s.contenants ?? 0;
   const vrac = s.vrac ?? 0;
@@ -144,10 +158,15 @@ export function verifierLaSaisie(s: SaisieFormulaireMouvement): ErreursMouvement
     erreurs.quantite = "Indiquez une quantité.";
   }
 
-  // Le serveur pose la date sur le LOT créé à l'entrée : sans elle, un produit
-  // périssable entre en stock sans péremption et n'alerte plus jamais.
-  if (estEntreeValorisee(s.type) && s.aUneDatePeremption && !s.peremption) {
-    erreurs.peremption = "Ce produit est périssable : la date d'expiration est obligatoire.";
+  // Le serveur pose la date sur le LOT créé à l'entrée, et refuse un article
+  // périssable sans date ou daté du passé (la règle du noyau, partagée).
+  if (estEntreeValorisee(s.type)) {
+    const refus = exigerDatePeremption({
+      perissable: s.aUneDatePeremption,
+      peremption: s.peremption,
+      aujourdhui,
+    });
+    if (refus) erreurs.peremption = refus.message;
   }
 
   return erreurs;

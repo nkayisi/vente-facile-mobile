@@ -134,6 +134,27 @@
       "when": 1796687668181,
       "tag": "0018_nature_des_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796767534529,
+      "tag": "0019_disponibilites",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796779990784,
+      "tag": "0020_marque_d_acte",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796854503501,
+      "tag": "0021_peremption",
+      "breakpoints": true
     }
   ]
 }

@@ -22,6 +22,7 @@ import { formatPrice } from "@vente-facile/core";
 import { compteursRubriques, listeArticles, type ArticleListe } from "@/data/articles";
 import { usePerimetreCatalogue } from "@/features/perimetre/use-perimetre-catalogue";
 import { useLecture } from "@/data/live";
+import { useAssortimentTire } from "@/data/assortiment";
 import { FeuilleImportArticles } from "@/features/inventaire/feuille-import";
 import { useSession } from "@/session/provider";
 import {
@@ -44,7 +45,16 @@ import { FicheArticle } from "@/features/inventaire/fiche-article";
 
 // `pending_product_photos` : une photo prise ici s'affiche dans la liste dès
 // qu'elle est rangée (`data/image-article.ts`), pas au prochain tirage.
-const TABLES = ["products", "categories", "brands", "units", "stocks", "pending_product_photos"];
+const TABLES = [
+  "products",
+  "categories",
+  "brands",
+  "units",
+  "stocks",
+  "pending_product_photos",
+  "product_availabilities",
+];
+const PAGE = 50;
 
 export default function Articles() {
   // Sur un grand écran, la fiche s'ouvre à droite et la liste reste là.
@@ -70,19 +80,26 @@ export default function Articles() {
   // Le catalogue est BORNÉ au périmètre du membre, comme au back-office : un
   // caissier de WH-MAIN ne voit pas un article stocké au seul WH-NORD.
   const entrepotsCatalogue = usePerimetreCatalogue();
+  // La liste s'AGRANDIT au défilement (cinquante de plus à chaque fois), elle
+  // ne pagine pas : elle se relit dès qu'une table bouge.
+  const [pages, setPages] = useState(1);
   const charger = useCallback(
-    () => listeArticles({ recherche, limite: 100, entrepotsCatalogue }),
-    [recherche, entrepotsCatalogue]
+    () => listeArticles({ recherche, limite: pages * PAGE, entrepotsCatalogue }),
+    [recherche, entrepotsCatalogue, pages]
   );
+  const tire = useAssortimentTire();
   const { donnees, chargement } = useLecture(charger, {
     tables: TABLES,
-    deps: [recherche, apresImport],
+    deps: [recherche, apresImport, pages, tire],
   });
-  const { donnees: compteurs } = useLecture(compteursRubriques, { tables: TABLES });
+  const { donnees: compteurs } = useLecture(compteursRubriques, { tables: TABLES, deps: [tire] });
 
   const articles = donnees?.elements ?? [];
   const proposer = usePropositionCreation();
-  const creation = recherche.trim() ? proposer(recherche) : null;
+  // Un article qui existe hors du périmètre ne se recrée pas : ce serait un
+  // doublon (décision 20).
+  const ailleurs = donnees?.ailleurs ?? 0;
+  const creation = recherche.trim() && ailleurs === 0 ? proposer(recherche) : null;
   const total = donnees?.total ?? 0;
 
   const enTete = (
@@ -159,7 +176,10 @@ export default function Articles() {
 
       <SearchInput
         valeur={recherche}
-        onChange={setRecherche}
+        onChange={(v) => {
+          setRecherche(v);
+          setPages(1);
+        }}
         placeholder="Rechercher par nom, SKU ou code-barres..."
       />
     </View>
@@ -191,13 +211,20 @@ export default function Articles() {
         rendu={rendu}
         enTete={enTete}
         chargement={chargement && articles.length === 0}
+        onFin={articles.length < total ? () => setPages((p) => p + 1) : undefined}
         vide={{
           icon: "Package",
-          titre: recherche ? "Aucun produit trouvé" : "Aucun produit",
+          titre: recherche
+            ? ailleurs > 0
+              ? "Pas disponible dans vos entrepôts"
+              : "Aucun produit trouvé"
+            : "Aucun produit",
           message: recherche
-            ? (creation?.dejaEnFile
-              ? phraseDejaEnFile(creation.dejaEnFile)
-              : "Aucun produit ne correspond à vos critères de recherche.")
+            ? ailleurs > 0
+              ? undefined
+              : creation?.dejaEnFile
+                ? phraseDejaEnFile(creation.dejaEnFile)
+                : "Aucun produit ne correspond à vos critères de recherche."
             : "Commencez par ajouter votre premier produit.",
           // Une recherche vide propose de créer ce qu'on vient de chercher,
           // pré-rempli : le vendeur ne retape rien.

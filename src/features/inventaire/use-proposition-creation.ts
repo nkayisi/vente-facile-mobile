@@ -33,6 +33,8 @@ export function usePropositionCreation(): (
      * plein n'a rien à ranger, la pile le garde monté.
      */
     avant?: () => void;
+    /** L'entrepôt du contexte, coché d'office sur la page de création. */
+    entrepot?: string | null;
   }
 ) => PropositionCreation {
   const { can } = useSession();
@@ -45,7 +47,11 @@ export function usePropositionCreation(): (
       if (!peut) return { action: null, dejaEnFile: null };
       const deja = creationDejaEnFile(terme, enFile ?? []);
       if (deja) return { action: null, dejaEnFile: deja };
-      const params = parametresCreationArticle(terme, { scanne: options.scanne, retour: true });
+      const params = parametresCreationArticle(terme, {
+        scanne: options.scanne,
+        retour: true,
+        entrepot: options.entrepot,
+      });
       if (!params) return { action: null, dejaEnFile: null };
       const valeur = params.nom ?? params.codeBarres ?? "";
       return {

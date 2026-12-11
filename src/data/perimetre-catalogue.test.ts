@@ -16,19 +16,24 @@ import { QueryBuilder } from "drizzle-orm/sqlite-core";
 
 import type { MembrePerimetre } from "@vente-facile/core";
 
-import { products } from "@/db/schema";
+import { products, stocks } from "@/db/schema";
 
+import {
+  conditionDisponibleOuEnFile,
+  conditionLigneDisponible,
+  estTiree,
+} from "./assortiment-regles";
 import {
   conditionCatalogue,
   entrepotsDuCatalogue,
 } from "./perimetre-catalogue";
 
 /** Le SQL que la condition produit, tel que SQLite le recevra. */
-function sqlDe(entrepots: string[] | null) {
+function sqlDe(entrepots: string[] | null, assortiment = false) {
   const q = new QueryBuilder()
     .select({ id: products.id })
     .from(products)
-    .where(conditionCatalogue(entrepots));
+    .where(conditionCatalogue(entrepots, assortiment));
   return q.toSQL();
 }
 
@@ -120,49 +125,137 @@ describe("la condition SQL du catalogue", () => {
   });
 });
 
+describe("la condition SQL, une fois la disponibilité tirée", () => {
+  it("borne par la DISPONIBILITÉ, plus par le stock", () => {
+    const { sql, params } = sqlDe(["wh-1", "wh-2"], true);
+    expect(sql).toMatch(/exists/i);
+    expect(sql).toMatch(/"product_availabilities"/);
+    expect(sql).not.toMatch(/"stocks"/);
+    expect(params).toEqual(expect.arrayContaining(["wh-1", "wh-2"]));
+  });
+
+  it("un article non suivi suit la MÊME règle : plus d'exception", () => {
+    // Un service se rend disponible comme le reste (décision 3).
+    expect(sqlDe(["wh-1"], true).sql).not.toMatch(/track_inventory/);
+  });
+
+  it("une ligne RETIRÉE ne rend pas l'article disponible", () => {
+    // Un retrait est une pierre tombale : la ligne reste, `is_deleted` dit tout.
+    const { sql, params } = sqlDe(["wh-1"], true);
+    expect(sql).toMatch(/"is_deleted" = \?/);
+    expect(params).toContain(0);
+  });
+
+  it("la sous-requête lie bien la disponibilité à L'ARTICLE de la ligne", () => {
+    expect(sqlDe(["wh-1"], true).sql).toMatch(/"product_id" = "products"\."id"/);
+  });
+
+  it("aucun entrepôt : AUCUN article, jamais « tout »", () => {
+    expect(sqlDe([], true).sql).toMatch(/1 = 0/);
+  });
+
+  it("le propriétaire n'est toujours pas borné", () => {
+    expect(conditionCatalogue(null, true)).toBeUndefined();
+  });
+});
+
+describe("les gestes encore en file comptent dans une saisie", () => {
+  // Le geste hors ligne n'écrit pas la table tirée : sans ces deux moitiés,
+  // un article rendu disponible resterait introuvable dans la feuille qui
+  // vient de le rendre disponible, et un article retiré y resterait proposé.
+  const sqlEnFile = (ajoutes: string[], retires: string[]) =>
+    new QueryBuilder()
+      .select({ id: products.id })
+      .from(products)
+      .where(conditionDisponibleOuEnFile("wh-1", ajoutes, retires))
+      .toSQL();
+
+  it("sans geste en file, la seule table tirée", () => {
+    const { sql, params } = sqlEnFile([], []);
+    expect(sql).toMatch(/exists/i);
+    expect(sql).not.toMatch(/"products"\."id" (not )?in/);
+    expect(params).toContain("wh-1");
+  });
+
+  it("un ajout en file : OU ses articles, nommés", () => {
+    const { sql, params } = sqlEnFile(["p-1", "p-2"], []);
+    expect(sql).toMatch(/exists .* or "products"\."id" in \(\?, \?\)/i);
+    expect(params).toEqual(expect.arrayContaining(["wh-1", "p-1", "p-2"]));
+  });
+
+  it("un retrait en file : la table tirée MOINS ses articles", () => {
+    const { sql, params } = sqlEnFile([], ["p-9"]);
+    expect(sql).toMatch(/exists .* and "products"\."id" not in \(\?\)/i);
+    expect(params).toEqual(expect.arrayContaining(["wh-1", "p-9"]));
+  });
+
+  it("les deux : (table MOINS retraits) OU ajouts", () => {
+    const { sql } = sqlEnFile(["p-1"], ["p-9"]);
+    expect(sql).toMatch(/not in \(\?\)\) or "products"\."id" in \(\?\)/i);
+  });
+});
+
+describe("une ligne de stock ne se montre que disponible dans SON entrepôt", () => {
+  it("la paire est corrélée à la ligne courante", () => {
+    const { sql } = new QueryBuilder()
+      .select({ id: stocks.id })
+      .from(stocks)
+      .where(conditionLigneDisponible())
+      .toSQL();
+    expect(sql).toMatch(/"product_id" = "stocks"\."product_id"/);
+    expect(sql).toMatch(/"warehouse_id" = "stocks"\."warehouse_id"/);
+    expect(sql).toMatch(/"is_deleted" = \?/);
+  });
+});
+
+describe("la règle ne s'applique qu'une fois la table tirée EN ENTIER", () => {
+  // Appliquée sur la table vide du premier tirage, elle viderait le comptoir
+  // et toutes les listes : le caissier croirait son catalogue perdu.
+  it("jamais tirée", () => expect(estTiree(null)).toBe(false));
+  it("tirée en partie", () =>
+    expect(estTiree({ complet: new Date(), suite: true })).toBe(false));
+  it("commencée sans jamais finir", () =>
+    expect(estTiree({ complet: null, suite: false })).toBe(false));
+  it("tirée en entier", () => expect(estTiree({ complet: new Date(), suite: false })).toBe(true));
+});
+
 /**
  * ┌──────────────────────────────────────────────────────────────────────────┐
  * │ CE TEST LIT LA SOURCE DU SERVEUR, IL NE RECOPIE PAS SA RÈGLE.           │
  * │                                                                          │
  * │ Une règle de périmètre écrite à deux endroits finit par donner deux      │
  * │ périmètres, et ce dépôt l'a déjà payé : `CashMovementViewSet` et         │
- * │ `reports/_scope_cash_movements` en portaient deux, si bien que le même   │
- * │ gérant lisait un solde au Livre de caisse et un AUTRE au tableau de      │
- * │ bord. Ici la divergence se verrait encore moins : les deux surfaces      │
- * │ rendraient simplement des catalogues différents.                         │
+ * │ `reports/_scope_cash_movements` en portaient deux. Ici la divergence se  │
+ * │ verrait encore moins : les deux surfaces rendraient simplement des       │
+ * │ catalogues différents.                                                   │
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 describe("parité avec la règle du serveur", () => {
-  const SOURCE = join(
-    __dirname,
-    "../../../../backend/apps/core/warehouse_scope.py"
-  );
+  const SOURCE = join(__dirname, "../../../../backend/apps/inventory/assortiment.py");
 
-  it("le balayage MORD : la fonction serveur est bien là", () => {
-    // Un fichier introuvable doit faire ÉCHOUER ce test en nommant le chemin,
-    // jamais le faire passer - un garde-fou muet est pire qu'aucun garde-fou.
+  function corpsDe(nom: string): string {
     const code = readFileSync(SOURCE, "utf8");
-    expect(code).toContain("def filter_products_by_warehouse_ids");
-  });
+    const debut = code.indexOf(`def ${nom}(`);
+    // Un fichier ou une fonction introuvable doit faire ÉCHOUER ce test en le
+    // nommant, jamais le faire passer : un garde-fou muet est pire qu'aucun.
+    expect(debut).toBeGreaterThanOrEqual(0);
+    const suite = code.indexOf("\ndef ", debut + 1);
+    return code.slice(debut, suite === -1 ? undefined : suite);
+  }
 
-  it("le serveur borne sur les deux mêmes membres que nous", () => {
-    const code = readFileSync(SOURCE, "utf8");
-    const corps = code.slice(code.indexOf("def filter_products_by_warehouse_ids"));
-
-    // Les deux moitiés de la règle : l'article non suivi, et la ligne de stock
-    // dans un entrepôt accessible.
-    expect(corps).toMatch(/track_inventory=False/);
-    expect(corps).toMatch(/stocks__warehouse_id__in=ids/);
-
-    // Et le OU qui les réunit : un ET rendrait invendable partout tout article
-    // suivi, ce qui est l'inverse de la règle.
-    const regle = corps.slice(0, corps.indexOf(".distinct()"));
-    expect(regle).toMatch(/\|/);
-  });
-
-  it("`None` ouvre tout côté serveur aussi", () => {
-    const code = readFileSync(SOURCE, "utf8");
-    const corps = code.slice(code.indexOf("def filter_products_by_warehouse_ids"));
+  it("`None` ouvre tout, `[]` ne laisse RIEN passer, comme ici", () => {
+    const corps = corpsDe("filtrer_disponibles");
     expect(corps).toMatch(/if ids is None:\s*\n\s*return queryset/);
+    expect(corps).toMatch(/if not ids:\s*\n\s*return queryset\.none\(\)/);
+    expect(corps).toMatch(/q_disponible\(ids/);
+  });
+
+  it("le serveur lit la même table, par l'article, sur les lignes non retirées", () => {
+    expect(corpsDe("q_disponible")).toMatch(/product_id=OuterRef\(champ\), warehouse_id__in=/);
+    expect(corpsDe("disponibilites_vivantes")).toMatch(/is_deleted=False/);
+  });
+
+  it("aucune exception pour les articles non suivis, côté serveur non plus", () => {
+    expect(corpsDe("filtrer_disponibles")).not.toMatch(/track_inventory/);
   });
 });

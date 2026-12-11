@@ -35,9 +35,14 @@ import { type Packaging } from "@vente-facile/core";
 import { chercherArticlesPourTransfert } from "@/data/articles";
 import { useLecture } from "@/data/live";
 import { lireNombre } from "@/data/nombres";
+import { useAssortimentTire } from "@/data/assortiment";
 import { destinationsDuTransfert, libelleEntrepot } from "@/features/perimetre/entrepots";
 import { useEntrepotsDuMembre } from "@/features/perimetre/use-entrepots";
 import { creerTransfert, type LigneSaisie } from "@/features/stock/actes";
+import {
+  BandeauDisponibilite,
+  useDisponibiliteIci,
+} from "@/features/inventaire/disponibilite-ici";
 import {
   afficherPartage,
   alerteDisponible,
@@ -163,9 +168,10 @@ export function FeuilleNouveauTransfert({
         : Promise.resolve([]),
     [panneauArticle, source, recherche]
   );
+  const tire = useAssortimentTire();
   const { donnees: articles } = useLecture(chargerArticles, {
-    tables: ["products", "stocks", "units"],
-    deps: [panneauArticle, source, recherche],
+    tables: ["products", "stocks", "units", "product_availabilities"],
+    deps: [panneauArticle, source, recherche, tire],
   });
 
   const optionsEntrepot: OptionSelect[] = depots.map((d) => ({
@@ -196,8 +202,20 @@ export function FeuilleNouveauTransfert({
   // Les deux entrepôts doivent DIFFÉRER : un transfert sur place ne veut rien
   // dire, et le serveur le refuserait après coup, hors ligne, en quarantaine.
   const memeEntrepot = Boolean(source && destination && source === destination);
+  // Décision 11 : un transfert est refusé À LA CRÉATION si un article n'est pas
+  // disponible à DESTINATION. On le dit avant l'envoi, et la réception ne rend
+  // rien disponible d'office.
+  const dispo = useDisponibiliteIci(
+    lignes.map((l) => l.produit),
+    memeEntrepot ? null : destination
+  );
   const bloque =
-    envoi || !source || !destination || memeEntrepot || lignes.length === 0;
+    envoi ||
+    !source ||
+    !destination ||
+    memeEntrepot ||
+    lignes.length === 0 ||
+    dispo.manquants.length > 0;
 
   /** Ouvre le panneau de saisie sur un article, vierge ou en reprise. */
   const ouvrirArticle = (a: ArticleEnCours, reprise?: LigneTransfert) => {
@@ -262,7 +280,7 @@ export function FeuilleNouveauTransfert({
           contenants: c,
           vrac: v,
         })),
-      });
+      }, { dependDe: dispo.dependances });
       toast.succes("Transfert créé en brouillon. Il partira à la prochaine synchronisation.");
       onCree(id);
     } catch (e) {
@@ -470,6 +488,16 @@ export function FeuilleNouveauTransfert({
               }
             />
           </FormField>
+
+          <BandeauDisponibilite
+            articles={lignes.map((l) => ({ id: l.produit, nom: l.nom }))}
+            entrepot={
+              destination && !memeEntrepot && nomDe(destination)
+                ? { id: destination, nom: nomDe(destination)! }
+                : null
+            }
+            etat={dispo}
+          />
 
           <View className="mb-4 overflow-hidden rounded-xl border border-border">
             <View className="px-4 pt-3">

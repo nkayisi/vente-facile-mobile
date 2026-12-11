@@ -39,6 +39,8 @@ export interface CorpsArticle {
   is_taxable: boolean;
   tax_rate: string;
   track_inventory: boolean;
+  /** Périssable : toute entrée de stock exige alors une date de péremption. */
+  has_expiry_date: boolean;
   reorder_point: string;
 }
 
@@ -61,6 +63,7 @@ export interface LigneArticle {
   isTaxable: boolean;
   taxRate: string;
   trackInventory: boolean;
+  hasExpiryDate: boolean;
   reorderPoint: string;
 }
 
@@ -83,6 +86,7 @@ export interface ValeursArticle {
   taxable: boolean;
   tauxTva: string;
   suitLeStock: boolean;
+  perissable: boolean;
   seuil: string;
 }
 
@@ -126,6 +130,7 @@ export function corpsDepuisLigne(l: LigneArticle): CorpsArticle {
     is_taxable: l.isTaxable,
     tax_rate: l.taxRate,
     track_inventory: l.trackInventory,
+    has_expiry_date: l.hasExpiryDate,
     reorder_point: l.reorderPoint,
   };
 }
@@ -159,6 +164,7 @@ export function valeursDepuisCorps(c: Partial<CorpsArticle>): ValeursArticle {
     taxable: c.is_taxable ?? false,
     tauxTva: c.is_taxable ? videSiNul(c.tax_rate) : "",
     suitLeStock: c.track_inventory ?? true,
+    perissable: c.has_expiry_date ?? false,
     seuil: videSiNul(c.reorder_point),
   };
 }
@@ -182,6 +188,7 @@ export interface SaisieModification {
   taxable: boolean;
   tauxTva: number | null;
   suitLeStock: boolean;
+  perissable: boolean;
   seuilReassort: number | null;
 }
 
@@ -227,6 +234,9 @@ export function corpsModificationArticle(s: SaisieModification): CorpsArticle {
     is_taxable: s.taxable,
     tax_rate: String(s.taxable ? (s.tauxTva ?? 0) : 0),
     track_inventory: s.suitLeStock,
+    // Un article qui ne suit pas son stock n'a pas de lots : il ne peut pas
+    // être périssable (le serveur ne lui demanderait aucune date).
+    has_expiry_date: s.suitLeStock && s.perissable,
     reorder_point: String(s.seuilReassort ?? 0),
   };
 }

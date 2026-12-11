@@ -58,9 +58,14 @@ import {
   estEntreeValorisee,
   typesSaisissables,
 } from "@/data/types-mouvement";
+import { useAssortimentTire } from "@/data/assortiment";
 import { creerMouvement } from "@/features/stock/actes";
 import { garderBrouillon } from "@/features/brouillons/brouillon-feuille";
 import { CreationDepuisRecherche } from "@/features/inventaire/creation-depuis-recherche";
+import {
+  BandeauDisponibilite,
+  useDisponibiliteIci,
+} from "@/features/inventaire/disponibilite-ici";
 import { usePropositionCreation } from "@/features/inventaire/use-proposition-creation";
 import { BlocCanal } from "@/features/stock/bloc-canal";
 import {
@@ -213,14 +218,19 @@ export function FeuilleNouveauMouvement({
   const chargerArticles = useCallback(
     () =>
       panneauArticle
-        ? chercherArticlesPourMouvement(recherche, 30)
+        ? chercherArticlesPourMouvement(recherche, 30, entrepot)
         : Promise.resolve([]),
-    [panneauArticle, recherche]
+    [panneauArticle, recherche, entrepot]
   );
+  const tire = useAssortimentTire();
   const { donnees: articles } = useLecture(chargerArticles, {
-    tables: ["products", "units"],
-    deps: [panneauArticle, recherche],
+    tables: ["products", "units", "product_availabilities", "outbox_operations"],
+    deps: [panneauArticle, recherche, entrepot, tire],
   });
+  // L'article choisi est-il disponible dans l'entrepôt ? Changer d'entrepôt
+  // après l'avoir choisi le garde : le bandeau le dit, et propose de l'y
+  // rendre disponible à qui en a le droit.
+  const dispo = useDisponibiliteIci(article ? [article.id] : [], entrepot);
 
   const chargerEmplacements = useCallback(
     () => emplacementsDeLEntrepot(entrepot),
@@ -260,7 +270,7 @@ export function FeuilleNouveauMouvement({
 
   const recap = resumeDeConversion(saisie);
   const coutMelange = apercuDuCoutMelange(saisie);
-  const bloque = envoi || !entrepot || !article;
+  const bloque = envoi || !entrepot || !article || dispo.manquants.length > 0;
 
   const optionsEntrepot: OptionSelect[] = (depots ?? []).map((d) => ({
     valeur: d.id,
@@ -293,7 +303,7 @@ export function FeuilleNouveauMouvement({
 
     setEnvoi(true);
     try {
-      await creerMouvement(corpsDuMouvement(saisie));
+      await creerMouvement(corpsDuMouvement(saisie), { dependDe: dispo.dependances });
       toast.succes(
         reporterLesPrix
           ? "Mouvement mis en file. Les prix de la fiche suivront à la synchronisation."
@@ -379,7 +389,9 @@ export function FeuilleNouveauMouvement({
           {(articles ?? []).length === 0 ? (
             recherche.trim() ? (
               <CreationDepuisRecherche
-                creation={proposer(recherche, { avant: avantCreation })}
+                creation={proposer(recherche, { avant: avantCreation, entrepot })}
+                terme={recherche}
+                entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
               />
             ) : (
               <Text variant="caption">
@@ -439,9 +451,9 @@ export function FeuilleNouveauMouvement({
                   onChoisir: (v) => {
                     // L'emplacement APPARTIENT à l'entrepôt : le garder ferait
                     // ranger une réception dans un rayon d'un autre dépôt.
-                    // L'article, lui, reste : le catalogue n'est plus borné au
-                    // dépôt, un mouvement d'entrée étant légitime sur un
-                    // article qui n'y a pas encore de ligne.
+                    // L'article, lui, reste : s'il n'est pas disponible dans
+                    // le nouvel entrepôt, le bandeau le dit (et propose de l'y
+                    // rendre disponible à qui en a le droit).
                     if (v !== entrepot) setEmplacement(null);
                     setEntrepotChoisi(v);
                   },
@@ -450,6 +462,12 @@ export function FeuilleNouveauMouvement({
               }
             />
           </FormField>
+
+          <BandeauDisponibilite
+            articles={article ? [{ id: article.id, nom: article.nom }] : []}
+            entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
+            etat={dispo}
+          />
 
           <FormField
             label="Type de mouvement"
@@ -591,11 +609,6 @@ export function FeuilleNouveauMouvement({
                         : "Date d'expiration (optionnel)"
                     }
                     required={article.aUneDatePeremption}
-                    hint={
-                      article.aUneDatePeremption
-                        ? "Ce produit est périssable : sans date, son lot n'alertera jamais."
-                        : "Pour les produits périssables uniquement."
-                    }
                     error={erreurs.peremption}
                   >
                     <ChampDate

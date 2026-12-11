@@ -21,6 +21,7 @@ export const TABLE_LABELS: Record<string, string> = {
   price_lists: "Listes de prix",
   product_prices: "Prix",
   stocks: "Stocks",
+  product_availabilities: "Disponibilité des articles",
   stock_batches: "Lots",
   customers: "Clients",
   customer_balances: "Soldes clients",

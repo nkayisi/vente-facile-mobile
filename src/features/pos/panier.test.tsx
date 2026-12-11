@@ -31,6 +31,11 @@ jest.mock("@/session/provider", () => ({ useSession: () => ({ snapshot: null }) 
 // panier de ces tests reste vide, donc la lecture n'est jamais demandée.
 jest.mock("./caisse", () => ({ sessionOuverte: jest.fn(async () => null) }));
 jest.mock("./verrou-inventaire", () => ({ produitsVerrouilles: jest.fn(async () => new Map()) }));
+jest.mock("@/data/peremption", () => ({ perimesParArticle: jest.fn(async () => new Map()) }));
+jest.mock("@/data/assortiment", () => ({
+  indisponiblesAuComptoir: jest.fn(async () => new Set()),
+  useAssortimentTire: () => true,
+}));
 jest.mock("@/data/live", () => ({
   useLecture: () => ({ donnees: null, chargement: false, erreur: null, recharger: () => {} }),
 }));

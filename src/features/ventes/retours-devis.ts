@@ -88,11 +88,15 @@ export async function creerDevis(saisie: {
   lignes: LigneDevisSaisie[];
   notes?: string;
   conditions?: string;
-}): Promise<string> {
+}, options: { dependDe?: string[] } = {}): Promise<string> {
   const id = Crypto.randomUUID();
   // Un devis fait pour un client créé au terminal attend sa création : parti
-  // seul, il serait refusé pour un client introuvable.
-  const dependsOn = await dependancesDuClient(saisie.client);
+  // seul, il serait refusé pour un client introuvable. Et ses articles rendus
+  // disponibles depuis la feuille attendent leur geste.
+  const dependsOn = [
+    ...(await dependancesDuClient(saisie.client)),
+    ...(options.dependDe ?? []),
+  ];
   await enqueue(id, "quotation.create", {
     id,
     ...(saisie.client ? { customer: saisie.client } : {}),

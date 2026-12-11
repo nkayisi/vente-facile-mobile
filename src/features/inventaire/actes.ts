@@ -327,12 +327,20 @@ export interface SaisieArticle {
   taxable: boolean;
   tauxTva?: number;
   suitLeStock: boolean;
+  /** Périssable : chaque entrée de stock exigera une date de péremption. */
+  perissable?: boolean;
   seuilReassort?: number;
   /** Conditionnement : nombre d'unités de détail par contenant. */
   unitesParContenant?: number;
   uniteContenant?: string | null;
   ouvertureAutomatique?: boolean;
   notes?: string;
+  /**
+   * Les entrepôts où l'article naît DISPONIBLE : au moins un, chacun d'action
+   * et actif (le serveur le vérifie). Un terminal antérieur ne l'envoyait pas,
+   * et le serveur prenait alors ses entrepôts d'action.
+   */
+  entrepots: string[];
 }
 
 /**
@@ -389,12 +397,69 @@ export async function creerArticle(saisie: SaisieArticle): Promise<string> {
       ? { tax_rate: String(saisie.tauxTva) }
       : {}),
     track_inventory: saisie.suitLeStock,
+    has_expiry_date: saisie.suitLeStock && (saisie.perissable ?? false),
     ...(saisie.seuilReassort != null
       ? { reorder_point: String(saisie.seuilReassort) }
       : {}),
     notes: saisie.notes ?? "",
     is_active: true,
+    warehouses: [...new Set(saisie.entrepots)],
   });
+  return id;
+}
+
+// ------------------------------------------------------------ disponibilité
+
+/**
+ * Rend un article disponible dans ces entrepôts. Rejouer est sans effet (une
+ * paire déjà disponible n'écrit rien), donc un double appui ne coûte rien.
+ *
+ * ⚠ Une entrée de stock qui SUIT ce geste hors ligne doit en dépendre
+ * (`dependDe`) : partie seule, elle serait refusée pour un article encore
+ * indisponible côté serveur.
+ */
+export async function rendreDisponible(
+  produit: string,
+  entrepots: readonly string[],
+  options: { groupe?: boolean; dependDe?: string[] } = {}
+): Promise<string> {
+  const id = Crypto.randomUUID();
+  await enqueue(
+    id,
+    "product.make_available",
+    {
+      product: produit,
+      warehouses: [...new Set(entrepots)],
+      ...(options.groupe ? { groupe: true } : {}),
+    },
+    { dependsOn: options.dependDe }
+  );
+  return id;
+}
+
+/**
+ * Retire un article d'UN entrepôt : un acte par paire, donc un verdict par
+ * paire. Un retrait bloqué (stock, réservé, transfert en route, inventaire)
+ * revient refusé en nommant sa cause.
+ */
+export async function retirerDisponibilite(
+  produit: string,
+  entrepot: string,
+  options: { groupe?: boolean } = {}
+): Promise<string> {
+  const id = Crypto.randomUUID();
+  await enqueue(id, "product.withdraw", {
+    product: produit,
+    warehouse: entrepot,
+    ...(options.groupe ? { groupe: true } : {}),
+  });
+  return id;
+}
+
+/** Rend disponibles dans `destination` tous les articles de `source` (ajoute seulement). */
+export async function copierAssortiment(source: string, destination: string): Promise<string> {
+  const id = Crypto.randomUUID();
+  await enqueue(id, "warehouse.copy_assortment", { source, destination });
   return id;
 }
 

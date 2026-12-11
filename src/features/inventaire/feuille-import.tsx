@@ -8,6 +8,14 @@
  */
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
+import {
+  AUCUN_ENTREPOT_CHOISI,
+  basculerEntrepot,
+  basculerTout,
+  cochesInitiales,
+  libelleToutSelectionner,
+  toutCoche,
+} from "@vente-facile/core";
 
 import { pluriel } from "@/data/accord";
 import {
@@ -20,8 +28,10 @@ import {
   type FichierChoisi,
   type ResultatImport,
 } from "./import-articles";
+import { useEntrepotsDuMembre } from "@/features/perimetre/use-entrepots";
 import {
-  Banner, Button, Card, Divider, Icon, ListItem, Sheet, Text, useToast,
+  Banner, Button, Card, CardHeader, Divider, Icon, ListeChoixMultiple, ListItem, Sheet, Text,
+  useToast,
 } from "@/ui";
 
 export function FeuilleImportArticles({
@@ -38,12 +48,18 @@ export function FeuilleImportArticles({
   const [fichier, setFichier] = useState<FichierChoisi | null>(null);
   const [rapport, setRapport] = useState<ResultatImport | null>(null);
   const [occupe, setOccupe] = useState(false);
+  // Les entrepôts où les articles importés naîtront disponibles : un seul
+  // entrepôt gérable est coché d'office, sinon rien (décision 8).
+  const { actionnables } = useEntrepotsDuMembre();
+  const [cochesSaisies, setCoches] = useState<string[] | null>(null);
+  const coches = cochesSaisies ?? cochesInitiales(actionnables);
 
   const refus = fichier ? refusDuFichier(fichier) : null;
 
   const fermer = () => {
     setFichier(null);
     setRapport(null);
+    setCoches(null);
     onFermer();
   };
 
@@ -73,10 +89,10 @@ export function FeuilleImportArticles({
   };
 
   const importer = async () => {
-    if (!fichier || refus) return;
+    if (!fichier || refus || coches.length === 0) return;
     setOccupe(true);
     try {
-      const r = await importerClasseur(fichier);
+      const r = await importerClasseur(fichier, coches);
       setRapport(r);
       if (r.created > 0) {
         onImporte();
@@ -149,10 +165,30 @@ export function FeuilleImportArticles({
 
               {refus ? <Banner tone="destructive" title="Fichier refusé" message={refus} /> : null}
 
+              <Card>
+                <CardHeader title="Disponible dans" />
+                <ListeChoixMultiple
+                  options={actionnables.map((e) => ({ valeur: e.id, label: e.nom }))}
+                  valeurs={coches}
+                  onBasculer={(id) => setCoches(basculerEntrepot(actionnables, coches, id))}
+                  messageVide="Aucun entrepôt ne vous est affecté."
+                  toutSelectionner={{
+                    libelle: libelleToutSelectionner(actionnables, coches),
+                    coche: toutCoche(actionnables, coches),
+                    onBasculer: () => setCoches(basculerTout(actionnables, coches)),
+                  }}
+                />
+                {coches.length === 0 && actionnables.length > 0 ? (
+                  <Text variant="caption" className="mt-2 text-destructive">
+                    {AUCUN_ENTREPOT_CHOISI}
+                  </Text>
+                ) : null}
+              </Card>
+
               <Button
                 fullWidth
                 size="lg"
-                disabled={occupe || !fichier || !!refus}
+                disabled={occupe || !fichier || !!refus || coches.length === 0}
                 onPress={() => void importer()}
               >
                 {occupe ? "Import en cours…" : "Importer"}

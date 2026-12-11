@@ -45,6 +45,7 @@ import {
   basculerCanal,
   quantiteApresRescan,
   quantiteInitiale,
+  quantitePerimee,
   saisieDeQuantite,
   type EtatQuantite,
   type Saisie,
@@ -516,6 +517,11 @@ export function SelecteurQuantite({
               motContenant={motContenant}
               motDetail={motDetail}
             />
+            {quantitePerimee(article) > 0 ? (
+              <Text variant="bodySmall" numeric className="mt-1 px-5 text-destructive">
+                Périmé : {formatUnitQuantity(quantitePerimee(article), motDetail)}
+              </Text>
+            ) : null}
             {libelleAilleurs(article.ailleurs, motDetail) ? (
               <Text variant="caption" className="mt-1 px-5 text-muted-foreground">
                 {libelleAilleurs(article.ailleurs, motDetail)}

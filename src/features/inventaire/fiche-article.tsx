@@ -28,6 +28,7 @@ import {
 } from "@vente-facile/core";
 
 import { articleAEditer, detailArticle } from "@/data/articles";
+import { SectionDisponibilite } from "@/features/inventaire/section-disponibilite";
 import { BandeauEnvoi } from "@/features/sync/bandeau-envoi";
 import { useSession } from "@/session/provider";
 import { useMonnaie } from "@/data/devises";
@@ -264,6 +265,8 @@ export function FicheArticle() {
               </View>
             </Card>
           ) : null}
+
+          <SectionDisponibilite produit={id} />
 
           {a.description ? (
             <Card>

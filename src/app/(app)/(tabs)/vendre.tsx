@@ -56,6 +56,9 @@ import {
 } from "@/ui";
 import { LARGEUR_PANNEAU_PANIER } from "@/ui/disposition-regles";
 
+/** Les cartes de la grille, par fenêtre. */
+const PAGE_GRILLE = 60;
+
 export default function Comptoir() {
   const { min: cible } = useCibles();
   const { snapshot } = useSession();
@@ -76,6 +79,18 @@ export default function Comptoir() {
   const [terme, setTerme] = useState("");
   const [rubrique, setRubrique] = useState<string | null>(null);
   const [chargement, setChargement] = useState(true);
+  // ┌──────────────────────────────────────────────────────────────────────┐
+  // │ LA GRILLE S'AGRANDIT : SOIXANTE CARTES, PUIS SOIXANTE DE PLUS.       │
+  // │                                                                      │
+  // │ Elle s'arrêtait à quatre-vingts sans rien dire, et l'article suivant │
+  // │ n'existait pour personne. Le nombre de pages est lié à la recherche  │
+  // │ qui l'a produit : une nouvelle frappe repart de la première, sans    │
+  // │ effet qui la remettrait à zéro.                                      │
+  // └──────────────────────────────────────────────────────────────────────┘
+  const cleGrille = `${terme}|${rubrique ?? ""}`;
+  const [fenetre, setFenetre] = useState({ cle: cleGrille, pages: 1 });
+  const pages = fenetre.cle === cleGrille ? fenetre.pages : 1;
+  const [encorePlus, setEncorePlus] = useState(false);
   const [choisi, setChoisi] = useState<ArticlePos | null>(null);
   const [encaissement, setEncaissement] = useState(false);
   const [paniersRanges, setPaniersRanges] = useState(0);
@@ -232,9 +247,18 @@ export default function Comptoir() {
     let annule = false;
 
     minuteur.current = setTimeout(() => {
-      chercherArticles({ warehouseId: entrepot, terme, categoryId: rubrique, avecAilleurs })
-        .then(async (trouves) => {
+      chercherArticles({
+        warehouseId: entrepot,
+        terme,
+        categoryId: rubrique,
+        avecAilleurs,
+        // Une carte de plus que la fenêtre : c'est elle qui dit s'il en reste.
+        limite: pages * PAGE_GRILLE + 1,
+      })
+        .then(async (lus) => {
           if (annule) return;
+          const trouves = lus.slice(0, pages * PAGE_GRILLE);
+          setEncorePlus(lus.length > trouves.length);
           setArticles(trouves);
           // ┌──────────────────────────────────────────────────────────────┐
           // │ LE DIAGNOSTIC NE SE PAIE QUE SUR UNE GRILLE VIDE.           │
@@ -248,7 +272,11 @@ export default function Comptoir() {
             setDiagnostic(null);
             return;
           }
-          const compte = await diagnostiquerCatalogue();
+          const compte = await diagnostiquerCatalogue({
+            warehouseId: entrepot,
+            terme,
+            categoryId: rubrique,
+          });
           if (annule) return;
           setDiagnostic({
             ...compte,
@@ -265,7 +293,7 @@ export default function Comptoir() {
       annule = true;
       if (minuteur.current) clearTimeout(minuteur.current);
     };
-  }, [terme, rubrique, entrepot, session, avecAilleurs, relecture]);
+  }, [terme, rubrique, entrepot, session, avecAilleurs, relecture, pages]);
 
   const quantitesAuPanier = useMemo(() => {
     const carte = new Map<string, number>();
@@ -369,7 +397,11 @@ export default function Comptoir() {
 
       {introuvable ? (
         <View className="mt-2">
-          <BandeauCodeIntrouvable code={introuvable} onFermer={() => setIntrouvable(null)} />
+          <BandeauCodeIntrouvable
+            code={introuvable}
+            entrepot={entrepot}
+            onFermer={() => setIntrouvable(null)}
+          />
         </View>
       ) : null}
 
@@ -396,7 +428,7 @@ export default function Comptoir() {
           <ActivityIndicator />
         </View>
       ) : articles.length === 0 ? (
-        <GrilleVide diagnostic={diagnostic} terme={terme} />
+        <GrilleVide diagnostic={diagnostic} terme={terme} entrepot={entrepot} />
       ) : (
         <FlatList
           // ┌──────────────────────────────────────────────────────────────┐
@@ -418,6 +450,10 @@ export default function Comptoir() {
           // le panneau, et rien ne recouvre la grille.
           contentContainerClassName={avecPanneau ? "gap-3 pb-4 pt-3" : "gap-3 pb-40 pt-3"}
           keyboardShouldPersistTaps="handled"
+          onEndReached={
+            encorePlus ? () => setFenetre({ cle: cleGrille, pages: pages + 1 }) : undefined
+          }
+          onEndReachedThreshold={0.5}
           renderItem={({ item }) =>
             // Une cellule vide complète la dernière rangée : sans elle, une
             // carte isolée s'étirerait sur toute la largeur.
@@ -578,9 +614,12 @@ export default function Comptoir() {
 function GrilleVide({
   diagnostic,
   terme,
+  entrepot,
 }: {
   diagnostic: DiagnosticCatalogue | null;
   terme: string;
+  /** L'entrepôt de la caisse : l'article créé y naît disponible. */
+  entrepot: string | null;
 }) {
   const { enCours, lancer } = useSynchronisation();
   const proposer = usePropositionCreation();
@@ -596,7 +635,7 @@ function GrilleVide({
     messageGrilleVide(diagnostic);
   // Le panier survit à la création : `PanierProvider` vit dans le layout du
   // groupe, pas dans cet écran, et la pile garde le comptoir monté.
-  const creation = proposeCreation ? proposer(terme) : null;
+  const creation = proposeCreation ? proposer(terme, { entrepot }) : null;
 
   return (
     <EmptyState

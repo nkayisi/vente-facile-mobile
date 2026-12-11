@@ -211,3 +211,35 @@ describe("la cause qu'on ne sait pas nommer", () => {
   });
 });
 
+
+describe("la disponibilité par entrepôt", () => {
+  it("rien de disponible dans cet entrepôt : on le dit, sans proposer de créer", () => {
+    const m = messageGrilleVide(diag({ ici: 0 }));
+    expect(m.cause).toBe("assortiment-vide");
+    expect(m.proposeCreation).toBe(false);
+    // L'affectation faite au back-office descend par une synchronisation.
+    expect(m.leveParSynchronisation).toBe(true);
+  });
+
+  it("passe APRÈS les causes structurelles", () => {
+    expect(causeGrilleVide(diag({ vendables: 0, ici: 0 }))).toBe("aucun-vendable");
+  });
+
+  it("un terme trouvé ailleurs seulement ne propose JAMAIS de créer", () => {
+    // Décision 20 : l'article existe, le recréer ferait un doublon.
+    const m = messageGrilleVide(diag({ ici: 8, ailleurs: 1, recherche: true }));
+    expect(m.cause).toBe("ailleurs");
+    expect(m.proposeCreation).toBe(false);
+    expect(m.message).toBe("Cet article n'est pas disponible dans cet entrepôt.");
+  });
+
+  it("un terme que rien ne porte nulle part reste une recherche, créable", () => {
+    const m = messageGrilleVide(diag({ ici: 8, ailleurs: 0, recherche: true }));
+    expect(m.cause).toBe("recherche");
+    expect(m.proposeCreation).toBe(true);
+  });
+
+  it("sans la règle (table pas tirée), rien ne change", () => {
+    expect(causeGrilleVide(diag({ ici: null, recherche: true }))).toBe("recherche");
+  });
+});

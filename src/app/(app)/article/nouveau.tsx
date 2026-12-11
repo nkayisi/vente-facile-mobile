@@ -32,7 +32,17 @@
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { computeMargin, formatFixedFr, pluralizeUnit } from "@vente-facile/core";
+import {
+  AUCUN_ENTREPOT_CHOISI,
+  basculerEntrepot,
+  basculerTout,
+  cochesInitiales,
+  computeMargin,
+  formatFixedFr,
+  libelleToutSelectionner,
+  pluralizeUnit,
+  toutCoche,
+} from "@vente-facile/core";
 
 import { articleAEditer, referentiel } from "@/data/articles";
 import { useMonnaie } from "@/data/devises";
@@ -60,9 +70,11 @@ import {
   optionsReferentiel,
 } from "@/features/inventaire/options-referentiel";
 import { TuilesModeVente } from "@/features/inventaire/tuile-mode-vente";
+import { useEntrepotsDuMembre } from "@/features/perimetre/use-entrepots";
 import {
   Flux,
   AppBar, Banner, Button, Card, CardHeader, ChampSelect, EmptyState, FormField, Input,
+  ListeChoixMultiple,
   RangeeChamps,
   Screen, Spinner, Switch, Text, useToast,
 } from "@/ui";
@@ -75,11 +87,13 @@ import {
  * une saisie.
  */
 export default function EcranArticle() {
-  const { id, nom, codeBarres, retour } = useLocalSearchParams<{
+  const { id, nom, codeBarres, retour, entrepot } = useLocalSearchParams<{
     id?: string;
     nom?: string;
     codeBarres?: string;
     retour?: string;
+    /** L'entrepôt du contexte (la caisse, la feuille), coché d'office. */
+    entrepot?: string;
   }>();
   if (!id) {
     // ┌────────────────────────────────────────────────────────────────────┐
@@ -95,6 +109,7 @@ export default function EcranArticle() {
       <FormulaireArticle
         prerempli={{ nom: nom ?? "", codeBarres: codeBarres ?? "" }}
         rendreLaMain={retour === "1"}
+        entrepotDuContexte={entrepot ?? null}
       />
     );
   }
@@ -147,6 +162,7 @@ function FormulaireArticle({
   envoiModification,
   prerempli,
   rendreLaMain = false,
+  entrepotDuContexte = null,
 }: {
   fiche?: string;
   initial?: ValeursArticle;
@@ -156,6 +172,8 @@ function FormulaireArticle({
   prerempli?: { nom: string; codeBarres: string };
   /** Rendre la main à l'écran d'origine au lieu d'ouvrir la fiche. */
   rendreLaMain?: boolean;
+  /** Création seulement : l'entrepôt d'où l'on vient, coché d'office. */
+  entrepotDuContexte?: string | null;
 } = {}) {
   const toast = useToast();
   const money = useMonnaie();
@@ -187,8 +205,29 @@ function FormulaireArticle({
   const [taxable, setTaxable] = useState(initial?.taxable ?? false);
   const [tauxTva, setTauxTva] = useState(initial?.tauxTva ?? "");
   const [suitLeStock, setSuitLeStock] = useState(initial?.suitLeStock ?? true);
+  const [perissable, setPerissable] = useState(initial?.perissable ?? false);
   const [seuil, setSeuil] = useState(initial?.seuil ?? "");
   const [envoi, setEnvoi] = useState(false);
+
+  // ┌────────────────────────────────────────────────────────────────────────┐
+  // │ OÙ L'ARTICLE NAÎT DISPONIBLE (création seulement).                    │
+  // │                                                                        │
+  // │ Rien n'est coché d'office, sauf l'entrepôt du contexte ou l'unique    │
+  // │ entrepôt gérable (`cochesInitiales` du noyau, la règle du web). Au    │
+  // │ moins un est exigé. En modification, la disponibilité se gère depuis  │
+  // │ la fiche, geste par geste.                                            │
+  // │                                                                        │
+  // │ `null` tant qu'on n'a rien touché : la liste des entrepôts arrive par │
+  // │ une lecture, et un état figé au premier rendu manquerait le contexte. │
+  // └────────────────────────────────────────────────────────────────────────┘
+  const { actionnables } = useEntrepotsDuMembre();
+  const [cochesSaisies, setCoches] = useState<string[] | null>(null);
+  const coches = cochesSaisies ?? cochesInitiales(actionnables, entrepotDuContexte);
+  const optEntrepots = useMemo(
+    () => actionnables.map((e) => ({ valeur: e.id, label: e.nom })),
+    [actionnables]
+  );
+  const sansEntrepot = !enModification && coches.length === 0;
 
   const { donnees: cats } = useLecture(() => referentiel("categories"), {
     tables: ["categories", "products"],
@@ -253,7 +292,7 @@ function FormulaireArticle({
     parContenant, prixVente, prixVenteGros,
   };
   const refus = refusDeSaisie(brute);
-  const bloque = envoi || !saisiePrete(brute);
+  const bloque = envoi || !saisiePrete(brute) || sansEntrepot;
 
   const valider = async () => {
     if (bloque) return;
@@ -280,6 +319,7 @@ function FormulaireArticle({
             taxable,
             tauxTva: taxable ? (lireChamp(tauxTva).valeur ?? 0) : null,
             suitLeStock,
+            perissable,
             seuilReassort: seuil.trim() ? (lireChamp(seuil).valeur ?? null) : null,
           },
           // ⚠ Un article encore EN FILE ne peut pas être modifié avant d'exister
@@ -314,7 +354,9 @@ function FormulaireArticle({
         taxable,
         tauxTva: taxable ? (lireChamp(tauxTva).valeur ?? 0) : undefined,
         suitLeStock,
+        perissable,
         seuilReassort: seuil.trim() ? (lireChamp(seuil).valeur ?? undefined) : undefined,
+        entrepots: coches,
       });
 
       // La photo suit sa propre voie : elle exige du multipart, que le journal
@@ -635,9 +677,36 @@ function FormulaireArticle({
                     placeholder="0"
                   />
                 </FormField>
+                {/* Périssable : chaque entrée de stock exige alors une date de
+                    péremption, et le périmé ne se vend plus. Sans suivi du
+                    stock il n'y a pas de lot, donc rien à dater. */}
+                <Switch label="Périssable" valeur={perissable} onChange={setPerissable} />
               </View>
             ) : null}
           </Card>
+
+          {/* --- Disponibilité (création) --------------------------------- */}
+          {!enModification ? (
+            <Card>
+              <CardHeader title="Disponible dans" />
+              <ListeChoixMultiple
+                options={optEntrepots}
+                valeurs={coches}
+                onBasculer={(id) => setCoches(basculerEntrepot(actionnables, coches, id))}
+                messageVide="Aucun entrepôt ne vous est affecté."
+                toutSelectionner={{
+                  libelle: libelleToutSelectionner(actionnables, coches),
+                  coche: toutCoche(actionnables, coches),
+                  onBasculer: () => setCoches(basculerTout(actionnables, coches)),
+                }}
+              />
+              {sansEntrepot && optEntrepots.length > 0 ? (
+                <Text variant="caption" className="mt-2 text-destructive">
+                  {AUCUN_ENTREPOT_CHOISI}
+                </Text>
+              ) : null}
+            </Card>
+          ) : null}
 
           <Banner
             tone="info"

@@ -7,7 +7,7 @@
  * Redécouper au facteur du jour donnerait « 10 casiers » pour cinq casiers plus
  * cent vingt bouteilles, et le facteur a pu changer depuis.
  */
-import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, not, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import {
   availableSplit,
@@ -19,6 +19,12 @@ import {
 
 import { ordreArbre } from "@/data/categories-arbre";
 import { conditionCatalogue } from "@/data/perimetre-catalogue";
+import {
+  assortimentTire,
+  borneDisponible,
+  conditionDisponibleOuEnFile,
+  gestesEnFile,
+} from "@/data/assortiment";
 import { db } from "@/db/client";
 import { imageArticle, pendingProductPhotos, photoEnAttente } from "@/data/image-article";
 import { brands, categories, products, stocks, units, warehouses } from "@/db/schema";
@@ -67,7 +73,16 @@ export async function listeArticles(
   // Aucun défaut : un `= {}` laisserait un appelant lire le catalogue entier
   // sans périmètre, ce que le champ requis existe pour empêcher.
   f: FiltresArticles
-): Promise<{ elements: ArticleListe[]; total: number }> {
+): Promise<{
+  elements: ArticleListe[];
+  total: number;
+  /**
+   * Correspondances HORS du périmètre du membre : un article qui existe
+   * ailleurs ne se propose pas à la création (décision 20). Zéro sans
+   * recherche ou sans borne.
+   */
+  ailleurs: number;
+}> {
   const terme = (f.recherche ?? "").trim();
   const motif = `%${terme.toLowerCase()}%`;
   const filtre = terme
@@ -81,12 +96,20 @@ export async function listeArticles(
   // ⚠ LA MÊME CONDITION DANS LE COMPTE ET DANS LES LIGNES. Un compteur qui
   // annonce un périmètre plus large que la liste qu'il coiffe se lit comme une
   // troncature, et le marchand cherche les articles manquants.
-  const perimetre = conditionCatalogue(f.entrepotsCatalogue);
+  const perimetre = conditionCatalogue(f.entrepotsCatalogue, await assortimentTire());
 
-  const [{ n: total } = { n: 0 }] = await db
-    .select({ n: sql<number>`count(*)` })
-    .from(products)
-    .where(and(eq(products.isDeleted, false), filtre, perimetre));
+  const [[{ n: total } = { n: 0 }], [{ n: ailleurs } = { n: 0 }]] = await Promise.all([
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(products)
+      .where(and(eq(products.isDeleted, false), filtre, perimetre)),
+    filtre && perimetre
+      ? db
+          .select({ n: sql<number>`count(*)` })
+          .from(products)
+          .where(and(eq(products.isDeleted, false), filtre, not(perimetre)))
+      : Promise.resolve([{ n: 0 }]),
+  ]);
 
   const lignes = await db
     .select({
@@ -191,7 +214,7 @@ export async function listeArticles(
     };
   });
 
-  return { elements, total };
+  return { elements, total, ailleurs: Number(ailleurs) };
 }
 
 /** Compteurs des liens rapides de rubrique : Catégories, Marques, Unités. */
@@ -569,6 +592,15 @@ export interface ArticlePourMouvement {
 }
 
 /**
+ * La condition « disponible dans cet entrepôt », une fois la table tirée en
+ * entier (`assortimentTire`) : avant, elle viderait les feuilles au premier
+ * tirage d'un terminal mis à jour.
+ */
+function bornePourEntrepot(entrepot: string | null) {
+  return borneDisponible(entrepot);
+}
+
+/**
  * Le catalogue ENTIER, pour la saisie d'un mouvement de stock.
  *
  * ┌──────────────────────────────────────────────────────────────────────────┐
@@ -593,7 +625,14 @@ export interface ArticlePourMouvement {
  */
 export async function chercherArticlesPourMouvement(
   terme: string,
-  limite = 30
+  limite: number,
+  /**
+   * L'entrepôt de la saisie : seuls ses articles DISPONIBLES sont proposés
+   * (décision 10), une entrée sur un autre étant refusée par le serveur.
+   * REQUIS, sans défaut : un appelant qui l'oublierait chercherait dans tout
+   * le catalogue. `null` seulement quand aucun entrepôt n'est encore choisi.
+   */
+  disponibleDans: string | null
 ): Promise<ArticlePourMouvement[]> {
   // DEUX ALIAS D'UNITÉ, et il en faut deux : une seule jointure ferait porter
   // au contenant le nom de l'unité de détail, et tout article conditionné
@@ -617,6 +656,8 @@ export async function chercherArticlesPourMouvement(
       )!
     );
   }
+  const borne = await bornePourEntrepot(disponibleDans);
+  if (borne) conditions.push(borne);
 
   const lignes = await db
     .select({
@@ -712,6 +753,9 @@ export async function chercherArticlesPourTransfert(
   terme: string,
   limite = 30
 ): Promise<ArticlePourTransfert[]> {
+  // Seuls les articles DISPONIBLES dans l'entrepôt de la saisie (la source
+  // d'un transfert, le dépôt d'une réquisition) : le serveur refuse le reste.
+  const borne = await bornePourEntrepot(entrepotSource);
   // DEUX ALIAS D'UNITÉ, et il en faut deux : une seule jointure ferait porter
   // au contenant le nom de l'unité de détail, et tout article conditionné
   // s'afficherait « 2 bouteilles + 3 bouteilles ».
@@ -734,6 +778,8 @@ export async function chercherArticlesPourTransfert(
     );
   }
 
+  if (borne) conditions.push(borne);
+
   const lignes = await db
     .select({
       id: products.id,
@@ -755,7 +801,13 @@ export async function chercherArticlesPourTransfert(
     .leftJoin(pendingProductPhotos, photoEnAttente)
     .leftJoin(
       stocks,
-      and(eq(stocks.productId, products.id), eq(stocks.warehouseId, entrepotSource))
+      // Sans variante : le disponible d'un article, comme au comptoir. Une
+      // ligne par variante multiplierait l'article dans la liste.
+      and(
+        eq(stocks.productId, products.id),
+        eq(stocks.warehouseId, entrepotSource),
+        isNull(stocks.variantId)
+      )
     )
     .where(and(...conditions))
     .orderBy(products.name)
@@ -860,3 +912,136 @@ export async function articleAEditer(id: string): Promise<ArticleAEditer | null>
   };
 }
 
+
+/** Les articles qu'une recherche trouve HORS de l'entrepôt de la saisie. */
+export interface ArticlesAilleurs {
+  articles: { id: string; nom: string }[];
+  total: number;
+}
+
+/**
+ * Ce qu'une recherche bornée à un entrepôt aurait trouvé ailleurs.
+ *
+ * C'est ce qui distingue « aucun article ne s'appelle ainsi » (on propose de
+ * le créer) de « il existe, mais pas ici » (on le dit, sans proposer un
+ * doublon ; décision 20). Gestes en file compris : un article qu'on vient de
+ * rendre disponible ici n'est plus « ailleurs ».
+ */
+export async function articlesAilleurs(
+  terme: string,
+  entrepot: string | null,
+  limite = 5
+): Promise<ArticlesAilleurs> {
+  const motif = terme.trim();
+  if (!entrepot || !motif || !(await assortimentTire())) return { articles: [], total: 0 };
+  const m = `%${motif.toLowerCase()}%`;
+  const { ajoutes, retires } = await gestesEnFile(entrepot);
+  const filtre = and(
+    eq(products.isActive, true),
+    or(eq(products.isDeleted, false), isNull(products.isDeleted)),
+    or(
+      like(sql`lower(coalesce(${products.name}, ''))`, m),
+      like(sql`lower(coalesce(${products.sku}, ''))`, m),
+      like(sql`lower(coalesce(${products.barcode}, ''))`, m)
+    ),
+    not(conditionDisponibleOuEnFile(entrepot, ajoutes, retires))
+  );
+  const [lignes, [compte]] = await Promise.all([
+    db
+      .select({ id: products.id, nom: products.name })
+      .from(products)
+      .where(filtre)
+      .orderBy(products.name)
+      .limit(limite),
+    db.select({ n: sql<number>`count(*)` }).from(products).where(filtre),
+  ]);
+  return { articles: lignes, total: Number(compte?.n ?? 0) };
+}
+
+/** Un article de l'assortiment d'un entrepôt, ou à y ajouter. */
+export interface ArticleDeLEntrepot {
+  id: string;
+  nom: string;
+  sku: string | null;
+  image: string | null;
+  /** Le stock de l'article DANS cet entrepôt, toutes lignes sommées ; `null` sans ligne. */
+  quantite: number | null;
+  reserve: number;
+  /** « 12 bouteilles », ou `null` sans ligne de stock. */
+  stockAffiche: string | null;
+}
+
+/**
+ * Les articles d'un entrepôt : ceux qui y sont disponibles, ou ceux qu'on
+ * peut y ajouter. Gestes encore en file compris (le dernier l'emporte), pour
+ * qu'un ajout ou un retrait fait hors ligne se voie aussitôt.
+ *
+ * `null` tant que la table n'est pas tirée en entier : l'écran le dit plutôt
+ * que d'annoncer un entrepôt vide.
+ */
+export async function articlesDeLEntrepot(
+  entrepot: string,
+  f: { mode: "disponibles" | "a_ajouter"; recherche?: string; limite?: number }
+): Promise<{ elements: ArticleDeLEntrepot[]; total: number } | null> {
+  if (!(await assortimentTire())) return null;
+  const { ajoutes, retires } = await gestesEnFile(entrepot);
+  const disponible = conditionDisponibleOuEnFile(entrepot, ajoutes, retires);
+
+  const conditions = [
+    or(eq(products.isDeleted, false), isNull(products.isDeleted))!,
+    f.mode === "disponibles" ? disponible : not(disponible),
+  ];
+  // On n'ajoute qu'un article ACTIF ; un inactif déjà disponible reste listé.
+  if (f.mode === "a_ajouter") conditions.push(eq(products.isActive, true));
+  const motif = f.recherche?.trim();
+  if (motif) {
+    const m = `%${motif.toLowerCase()}%`;
+    conditions.push(
+      or(
+        like(sql`lower(coalesce(${products.name}, ''))`, m),
+        like(sql`lower(coalesce(${products.sku}, ''))`, m),
+        like(sql`lower(coalesce(${products.barcode}, ''))`, m)
+      )!
+    );
+  }
+  const filtre = and(...conditions);
+
+  const quantite = sql<number | null>`(select sum(cast(${stocks.quantity} as real)) from ${stocks} where ${stocks.productId} = ${products.id} and ${stocks.warehouseId} = ${entrepot})`;
+  const reserve = sql<number | null>`(select sum(cast(${stocks.reservedQuantity} as real)) from ${stocks} where ${stocks.productId} = ${products.id} and ${stocks.warehouseId} = ${entrepot})`;
+
+  const [lignes, [compte]] = await Promise.all([
+    db
+      .select({
+        id: products.id,
+        nom: products.name,
+        sku: products.sku,
+        image: imageArticle,
+        unite: units.name,
+        quantite,
+        reserve,
+      })
+      .from(products)
+      .leftJoin(units, eq(units.id, products.unitId))
+      .leftJoin(pendingProductPhotos, photoEnAttente)
+      .where(filtre)
+      .orderBy(products.name)
+      .limit(f.limite ?? 50),
+    db.select({ n: sql<number>`count(*)` }).from(products).where(filtre),
+  ]);
+
+  return {
+    elements: lignes.map((l) => {
+      const q = l.quantite == null ? null : Number(l.quantite);
+      return {
+        id: l.id,
+        nom: l.nom,
+        sku: l.sku || null,
+        image: l.image ?? null,
+        quantite: q,
+        reserve: Number(l.reserve ?? 0),
+        stockAffiche: q == null ? null : formatUnitQuantity(q, l.unite ?? "unité"),
+      };
+    }),
+    total: Number(compte?.n ?? 0),
+  };
+}

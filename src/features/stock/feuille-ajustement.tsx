@@ -37,7 +37,14 @@ import { useLecture } from "@/data/live";
 import { lireNombre } from "@/data/nombres";
 import { niveauxDeStock } from "@/data/stock-niveaux";
 import { TYPE_AJUSTEMENT } from "@/data/stock-operations";
+import { useAssortimentTire } from "@/data/assortiment";
 import { creerAjustement } from "@/features/stock/actes";
+import { CreationDepuisRecherche } from "@/features/inventaire/creation-depuis-recherche";
+import {
+  BandeauDisponibilite,
+  useDisponibiliteIci,
+} from "@/features/inventaire/disponibilite-ici";
+import type { PropositionCreation } from "@/features/inventaire/use-proposition-creation";
 import {
   afficherPartage,
   ecartDuComptage,
@@ -56,6 +63,9 @@ import {
   type DemandeChoix, type OptionSelect,
   VignetteArticle,
 } from "@/ui";
+
+/** Un ajustement compte ce qui est en rayon : il ne crée jamais d'article. */
+const SANS_CREATION: PropositionCreation = { action: null, dejaEnFile: null };
 
 const OPTIONS_MOTIF: OptionSelect[] = Object.entries(TYPE_AJUSTEMENT).map(
   ([valeur, label]) => ({ valeur, label })
@@ -151,9 +161,16 @@ export function FeuilleNouvelAjustement({
         : Promise.resolve({ elements: [], total: 0 }),
     [panneauArticle, entrepot, recherche]
   );
+  const tire = useAssortimentTire();
   const { donnees: niveaux } = useLecture(chargerLignes, {
-    tables: ["stocks", "products", "units"],
-    deps: [panneauArticle, entrepot, recherche],
+    tables: [
+      "stocks",
+      "products",
+      "units",
+      "product_availabilities",
+      "outbox_operations",
+    ],
+    deps: [panneauArticle, entrepot, recherche, tire],
   });
 
   const optionsEntrepot: OptionSelect[] = (depots ?? []).map((d) => ({
@@ -182,8 +199,19 @@ export function FeuilleNouvelAjustement({
       ? ecartDuComptage(choisi.conditionnement, choisi.attendu, saisie)
       : null;
 
+  // Un comptage n'entre que sur un article disponible ici (décision 10) : un
+  // geste « Rendre disponible ici » encore en file fait DÉPENDRE l'ajustement.
+  const dispo = useDisponibiliteIci(
+    lignes.map((l) => l.produit),
+    entrepot ?? null
+  );
+
   const bloque =
-    envoi || !entrepot || motif.trim().length === 0 || lignes.length === 0;
+    envoi ||
+    !entrepot ||
+    motif.trim().length === 0 ||
+    lignes.length === 0 ||
+    dispo.manquants.length > 0;
 
   /** Ouvre le panneau de comptage sur un article, vierge ou en reprise. */
   const ouvrirArticle = (a: ArticleEnCours, reprise?: LigneComptage) => {
@@ -243,18 +271,21 @@ export function FeuilleNouvelAjustement({
     if (bloque || !entrepot) return;
     setEnvoi(true);
     try {
-      const id = await creerAjustement({
-        entrepot,
-        type,
-        motif: motif.trim(),
-        lignes: lignes.map((l) =>
-          ligneAjustement(l.produit, l.attendu, {
-            conditionnement: l.conditionnement,
-            contenants: l.contenantsComptes,
-            vrac: l.vracCompte,
-          })
-        ),
-      });
+      const id = await creerAjustement(
+        {
+          entrepot,
+          type,
+          motif: motif.trim(),
+          lignes: lignes.map((l) =>
+            ligneAjustement(l.produit, l.attendu, {
+              conditionnement: l.conditionnement,
+              contenants: l.contenantsComptes,
+              vrac: l.vracCompte,
+            })
+          ),
+        },
+        { dependDe: dispo.dependances }
+      );
       toast.succes("Ajustement créé en brouillon. Il partira à la prochaine synchronisation.");
       onCree(id);
     } catch (e) {
@@ -379,11 +410,15 @@ export function FeuilleNouvelAjustement({
               placeholder="Rechercher un produit..."
             />
             {(niveaux?.elements ?? []).length === 0 ? (
-              <Text variant="caption">
-                {recherche
-                  ? "Aucun article ne correspond dans cet entrepôt."
-                  : "Cherchez un article par son nom ou son code."}
-              </Text>
+              recherche.trim() ? (
+                <CreationDepuisRecherche
+                  creation={SANS_CREATION}
+                  terme={recherche}
+                  entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
+                />
+              ) : (
+                <Text variant="caption">Cherchez un article par son nom ou son code.</Text>
+              )
             ) : (
               <View>
                 {(niveaux?.elements ?? []).map((n) => (
@@ -474,6 +509,12 @@ export function FeuilleNouvelAjustement({
               placeholder="Comptage du 30/08, casse en réserve…"
             />
           </FormField>
+
+          <BandeauDisponibilite
+            articles={lignes.map((l) => ({ id: l.produit, nom: l.nom }))}
+            entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
+            etat={dispo}
+          />
 
           <View className="mb-4 overflow-hidden rounded-xl border border-border">
             <View className="px-4 pt-3">

@@ -77,6 +77,11 @@ const KIND_LABELS: Record<string, string> = {
   "brand.update": "Modification de marque",
   "unit.update": "Modification d'unité",
   "product.update": "Modification d'article",
+  "product.make_available": "Article rendu disponible",
+  "product.withdraw": "Article retiré d'un entrepôt",
+  "stock_batch.date": "Dates de péremption renseignées",
+  "stock_batch.correct": "Lot corrigé",
+  "warehouse.copy_assortment": "Copie des articles d'un entrepôt",
   "customer.update": "Modification de client",
   "expense.create": "Dépense",
   "expense.submit": "Soumission de dépense",
@@ -258,9 +263,9 @@ export default function Operations() {
               </Text>
               {/* Le motif dit pourquoi ; le conseil dit quoi faire. Sans lui,
                   « Abandonner » restait la seule issue lisible. */}
-              {conseilDuRefus(op.errorCode) ? (
+              {conseilDuRefus(op.errorCode, op.kind) ? (
                 <Text variant="caption" className="mt-2">
-                  {conseilDuRefus(op.errorCode)}
+                  {conseilDuRefus(op.errorCode, op.kind)}
                 </Text>
               ) : null}
               <Text variant="caption" className="mt-1">

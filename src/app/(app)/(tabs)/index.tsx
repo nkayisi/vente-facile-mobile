@@ -65,7 +65,7 @@ import {
   contexteFileDe,
 } from "@/features/perimetre/filtre-perimetre";
 import { usePerimetre } from "@/features/perimetre/use-perimetre";
-import { alertes } from "@/data/tableau-alertes";
+import { alertes, type GenreAlerte } from "@/data/tableau-alertes";
 import {
   graphesTableauDeBord,
   LABELS_PERIODE,
@@ -409,7 +409,7 @@ export default function TableauDeBord() {
     deps: [applique],
   });
   const { donnees: lesAlertes } = useLecture(() => alertes(12, applique), {
-    tables: ["stocks", "products", "sales", "customers"],
+    tables: ["stocks", "products", "sales", "customers", "stock_batches", "organization_settings"],
     deps: [applique],
   });
   const listeAlertes = lesAlertes ?? [];
@@ -748,8 +748,8 @@ export default function TableauDeBord() {
         {listeAlertes.length === 0 ? (
           <Card>
             <Text variant="bodySmall">
-              Rien à signaler : aucune rupture, aucun stock bas, aucune facture en
-              retard.
+              Rien à signaler : aucune rupture, aucun stock bas, aucun lot périmé,
+              aucune facture en retard.
             </Text>
           </Card>
         ) : (
@@ -760,13 +760,7 @@ export default function TableauDeBord() {
                 <ListItem
                   title={a.titre}
                   subtitle={a.detail}
-                  icon={
-                    a.genre === "rupture"
-                      ? "PackageX"
-                      : a.genre === "stock_bas"
-                        ? "TrendingDown"
-                        : "Clock"
-                  }
+                  icon={ICONE_ALERTE[a.genre]}
                   chevron={Boolean(a.cible)}
                   onPress={a.cible ? () => router.push(a.cible as never) : undefined}
                 />
@@ -786,3 +780,12 @@ export default function TableauDeBord() {
     </Screen>
   );
 }
+
+const ICONE_ALERTE: Record<GenreAlerte, IconName> = {
+  rupture: "PackageX",
+  stock_bas: "TrendingDown",
+  perime: "AlertTriangle",
+  peremption_proche: "CalendarCheck",
+  facture_due: "Clock",
+  credit: "Clock",
+};

@@ -27,6 +27,7 @@ import {
   units,
 } from "@/db/schema";
 import { conditionEntrepot } from "@/data/perimetre-sql";
+import { listeLots } from "@/data/peremption";
 import type { FiltrePerimetre } from "@/features/perimetre/filtre-perimetre";
 
 const nb = (v: string | number | null | undefined): number => {
@@ -34,7 +35,15 @@ const nb = (v: string | number | null | undefined): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-export type GenreAlerte = "stock_bas" | "rupture" | "facture_due" | "credit";
+export type GenreAlerte =
+  | "stock_bas"
+  | "rupture"
+  | "facture_due"
+  | "credit"
+  // Les lots, au critère de `check_expiring_products` et à la fenêtre de
+  // l'établissement. Lus par `data/peremption.ts`, seul lecteur des lots.
+  | "perime"
+  | "peremption_proche";
 
 export interface Alerte {
   id: string;
@@ -162,12 +171,38 @@ export async function alertes(
     });
   }
 
+  const [perimes, proches] = await Promise.all([
+    listeLots({ entrepot: perimetre.entrepot, entrepots: perimetre.entrepots, onglet: "perime", limite }),
+    listeLots({ entrepot: perimetre.entrepot, entrepots: perimetre.entrepots, onglet: "bientot", limite }),
+  ]);
+  for (const lot of perimes.elements) {
+    sorties.push({
+      id: `perime-${lot.id}`,
+      genre: "perime",
+      titre: lot.produit,
+      detail: `Périmé : ${lot.quantiteAffichee} · ${lot.entrepot}`,
+      cible: `/peremption?lot=${lot.id}`,
+    });
+  }
+  for (const lot of proches.elements) {
+    sorties.push({
+      id: `proche-${lot.id}`,
+      genre: "peremption_proche",
+      titre: lot.produit,
+      detail: `${lot.quantiteAffichee} · ${lot.entrepot}`,
+      cible: `/peremption?lot=${lot.id}`,
+    });
+  }
+
   // Les ruptures d'abord : c'est ce qui fait perdre une vente aujourd'hui.
+  // Puis le périmé : il est en rayon et ne se vend plus.
   const ordre: Record<GenreAlerte, number> = {
     rupture: 0,
-    facture_due: 1,
-    stock_bas: 2,
-    credit: 3,
+    perime: 1,
+    facture_due: 2,
+    stock_bas: 3,
+    peremption_proche: 4,
+    credit: 5,
   };
   return sorties.sort((a, b) => ordre[a.genre] - ordre[b.genre]).slice(0, limite);
 }

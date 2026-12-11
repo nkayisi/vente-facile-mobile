@@ -41,9 +41,14 @@ import { jourISO } from "@/data/dates";
 import { useMonnaie } from "@/data/devises";
 import { useLecture } from "@/data/live";
 import { lireNombre } from "@/data/nombres";
+import { useAssortimentTire } from "@/data/assortiment";
 import { chercherArticles } from "@/features/pos/catalogue";
 import { garderBrouillon } from "@/features/brouillons/brouillon-feuille";
 import { CreationDepuisRecherche } from "@/features/inventaire/creation-depuis-recherche";
+import {
+  BandeauDisponibilite,
+  useDisponibiliteIci,
+} from "@/features/inventaire/disponibilite-ici";
 import { usePropositionCreation } from "@/features/inventaire/use-proposition-creation";
 import { useEntrepotsDuMembre } from "@/features/perimetre/use-entrepots";
 import { chercherClients } from "@/features/pos/donnees";
@@ -168,15 +173,17 @@ export function FeuilleNouveauDevis({
             warehouseId: entrepot,
             terme: recherche,
             limite: 20,
-            // Le catalogue du comptoir est désormais TOUT le catalogue
-            // vendable : un devis n'engage aucun stock.
+            // Les disponibles de l'entrepôt du devis (décision 17), gestes
+            // en file compris : le devis en dépend alors.
+            avecGestesEnFile: true,
           })
         : Promise.resolve([]),
     [panneau, recherche, entrepot]
   );
+  const tire = useAssortimentTire();
   const { donnees: articles } = useLecture(chargerArticles, {
-    tables: ["products", "stocks"],
-    deps: [panneau, recherche, entrepot],
+    tables: ["products", "stocks", "product_availabilities", "outbox_operations"],
+    deps: [panneau, recherche, entrepot, tire],
   });
 
   const total = lignes.reduce((t, l) => t + l.quantite * l.prixUnitaire, 0);
@@ -197,7 +204,15 @@ export function FeuilleNouveauDevis({
       ? "Cette date est passée : le devis serait périmé dès sa création."
       : undefined;
 
-  const bloque = envoi || lignes.length === 0 || erreurDate !== undefined;
+  // Un article retiré de l'entrepôt après l'ajout, ou un entrepôt changé :
+  // le serveur refuserait le devis. On le nomme, et l'envoi se ferme.
+  const dispo = useDisponibiliteIci(
+    lignes.map((l) => l.produit),
+    entrepot
+  );
+
+  const bloque =
+    envoi || lignes.length === 0 || erreurDate !== undefined || dispo.manquants.length > 0;
 
   const ajouter = () => {
     if (!choisi) return;
@@ -239,17 +254,20 @@ export function FeuilleNouveauDevis({
     if (bloque) return;
     setEnvoi(true);
     try {
-      const id = await creerDevis({
-        client: client?.id ?? null,
-        entrepot,
-        valideJusquau: validite,
-        notes,
-        lignes: lignes.map(({ produit, quantite: q, prixUnitaire }) => ({
-          produit,
-          quantite: q,
-          prixUnitaire,
-        })),
-      });
+      const id = await creerDevis(
+        {
+          client: client?.id ?? null,
+          entrepot,
+          valideJusquau: validite,
+          notes,
+          lignes: lignes.map(({ produit, quantite: q, prixUnitaire }) => ({
+            produit,
+            quantite: q,
+            prixUnitaire,
+          })),
+        },
+        { dependDe: dispo.dependances }
+      );
       toast.succes("Devis créé. Il partira à la prochaine synchronisation.");
       onCree(id);
     } catch (e) {
@@ -375,7 +393,9 @@ export function FeuilleNouveauDevis({
             {(articles ?? []).length === 0 ? (
               recherche.trim() ? (
                 <CreationDepuisRecherche
-                  creation={proposer(recherche, { avant: avantCreation })}
+                  creation={proposer(recherche, { avant: avantCreation, entrepot })}
+                  terme={recherche}
+                  entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
                 />
               ) : (
                 <Text variant="caption">Cherchez un article par son nom ou son code.</Text>
@@ -423,6 +443,12 @@ export function FeuilleNouveauDevis({
               />
             </FormField>
           ) : null}
+
+          <BandeauDisponibilite
+            articles={lignes.map((l) => ({ id: l.produit, nom: l.nom }))}
+            entrepot={entrepot && nomEntrepot ? { id: entrepot, nom: nomEntrepot } : null}
+            etat={dispo}
+          />
 
           <FormField label="Client" hint="Facultatif : un devis peut être anonyme.">
             <Button

@@ -154,6 +154,21 @@ describe("Reprise", () => {
     expect(nonEncaissables[0]).toContain("INV-20261115-0001");
   });
 
+  it("reprend une ligne RETIRÉE de cet entrepôt, et dit qu'elle ferme l'encaissement", () => {
+    // Le panier se retrouve intact ; c'est l'encaissement qui se ferme, en le
+    // nommant. L'écarter en silence ferait croire à un panier complet.
+    const contenu = serialiser(ajouter(PANIER_VIDE, savon, 0, 2));
+    const { lignes, nonEncaissables } = restaurerLignes(
+      contenu,
+      carte(savon),
+      new Set([savon.id])
+    );
+    expect(lignes).toHaveLength(1);
+    expect(nonEncaissables).toHaveLength(1);
+    expect(nonEncaissables[0]).toContain("Savon");
+    expect(nonEncaissables[0]).toContain("pas disponible dans cet entrepôt");
+  });
+
   it("une ligne tenable se reprend sans rien annoncer", () => {
     const contenu = serialiser(ajouter(PANIER_VIDE, savon, 0, 2));
     expect(restaurerLignes(contenu, carte(savon)).nonEncaissables).toEqual([]);

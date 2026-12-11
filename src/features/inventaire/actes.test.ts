@@ -39,7 +39,10 @@ import { enqueue } from "@/sync";
 import {
   comptagesEnAttente,
   creationsEnAttente,
+  copierAssortiment,
   creerArticle,
+  rendreDisponible,
+  retirerDisponibilite,
   sessionsEnAttente,
 } from "./actes";
 
@@ -187,6 +190,7 @@ describe("creerArticle", () => {
     prixAchat: 1000,
     taxable: false,
     suitLeStock: true,
+    entrepots: ["wh-1"],
   };
 
   // ⚠ `enqueue` est un mock PARTAGÉ par tout le fichier : sans remise à zéro,
@@ -213,6 +217,15 @@ describe("creerArticle", () => {
       });
       expect(modes).toContain(corps().selling_mode as string);
     }
+  });
+
+  it("porte le caractère périssable, jamais sans suivi du stock", async () => {
+    await creerArticle({ ...base, perissable: true });
+    expect(corps().has_expiry_date).toBe(true);
+    await creerArticle(base);
+    expect(corps().has_expiry_date).toBe(false);
+    await creerArticle({ ...base, suitLeStock: false, perissable: true });
+    expect(corps().has_expiry_date).toBe(false);
   });
 
   it("porte le conditionnement quand le mode le demande", async () => {
@@ -259,6 +272,13 @@ describe("creerArticle", () => {
     expect(corps().cost_price).toBe("1000.5");
   });
 
+  it("porte les entrepôts où l'article naît disponible, sans doublon", async () => {
+    // Sans eux, le serveur prendrait les entrepôts d'action de l'auteur (la
+    // compatibilité des terminaux anciens), pas ceux que le marchand a cochés.
+    await creerArticle({ ...base, entrepots: ["wh-1", "wh-2", "wh-1"] });
+    expect(corps().warehouses).toEqual(["wh-1", "wh-2"]);
+  });
+
   it("ne porte le taux de TVA que si l'article est taxable", async () => {
     await creerArticle({ ...base, taxable: false, tauxTva: 16 });
     expect(corps()).not.toHaveProperty("tax_rate");
@@ -266,5 +286,35 @@ describe("creerArticle", () => {
     (enqueue as jest.Mock).mockClear();
     await creerArticle({ ...base, taxable: true, tauxTva: 16 });
     expect(corps()).toMatchObject({ is_taxable: true, tax_rate: "16" });
+  });
+});
+
+describe("les actes de disponibilité", () => {
+  beforeEach(() => (enqueue as jest.Mock).mockClear());
+  const dernier = () => {
+    const appels = (enqueue as jest.Mock).mock.calls;
+    return appels[appels.length - 1];
+  };
+
+  it("rendre disponible porte l'article, ses entrepôts et sa dépendance", async () => {
+    await rendreDisponible("p-1", ["wh-1", "wh-1"], { dependDe: ["op-0"] });
+    const [, acte, corps, options] = dernier();
+    expect(acte).toBe("product.make_available");
+    expect(corps).toEqual({ product: "p-1", warehouses: ["wh-1"] });
+    expect(options).toEqual({ dependsOn: ["op-0"] });
+  });
+
+  it("un retrait vise UNE paire : un verdict par paire", async () => {
+    await retirerDisponibilite("p-1", "wh-2", { groupe: true });
+    const [, acte, corps] = dernier();
+    expect(acte).toBe("product.withdraw");
+    expect(corps).toEqual({ product: "p-1", warehouse: "wh-2", groupe: true });
+  });
+
+  it("copier nomme la source et la destination", async () => {
+    await copierAssortiment("wh-1", "wh-2");
+    const [, acte, corps] = dernier();
+    expect(acte).toBe("warehouse.copy_assortment");
+    expect(corps).toEqual({ source: "wh-1", destination: "wh-2" });
   });
 });

@@ -334,6 +334,27 @@ describe("motifDeRefus", () => {
   });
 });
 
+describe("le périmé ferme l'encaissement", () => {
+  it("une demande qui touche la part périmée ne s'encaisse pas, et le dit", () => {
+    // 10 savons, dont 7 périmés : 3 se vendent, pas 5.
+    const etat = ajouter(PANIER_VIDE, { ...detail, stock_expired: 7 }, 0, 5);
+    const motifs = motifsEncaissement(etat.lignes);
+    expect(motifs).toHaveLength(1);
+    expect(motifs[0]).toContain("Savon");
+    expect(motifsEncaissement(ajouter(PANIER_VIDE, { ...detail, stock_expired: 7 }, 0, 3).lignes)).toEqual([]);
+  });
+
+  it("la part RELUE de la base fait foi sur celle de l'article", () => {
+    // Le lot a passé sa date (ou a été daté) après la mise au panier.
+    const etat = ajouter(PANIER_VIDE, detail, 0, 5);
+    expect(motifsEncaissement(etat.lignes)).toEqual([]);
+    expect(motifsEncaissement(etat.lignes, null, null, new Map([["p2", 7]]))).toHaveLength(1);
+    // Et un lot retiré depuis rouvre l'encaissement.
+    const perime = ajouter(PANIER_VIDE, { ...detail, stock_expired: 7 }, 0, 5);
+    expect(motifsEncaissement(perime.lignes, null, null, new Map())).toEqual([]);
+  });
+});
+
 /**
  * La remise globale, bornée À LA SAISIE.
  *

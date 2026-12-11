@@ -78,20 +78,34 @@ function corpsLigne(l: LigneSaisie) {
   };
 }
 
+/**
+ * Options d'une saisie d'ENTRÉE (mouvement, livraison, transfert, ajustement) :
+ * les gestes « rendre disponible » en file dont elle dépend. Partie seule, elle
+ * serait refusée pour un article encore indisponible au serveur.
+ */
+export interface OptionsDEntree {
+  dependDe?: string[];
+}
+
 export async function creerTransfert(saisie: {
   source: string;
   destination: string;
   lignes: LigneSaisie[];
   notes?: string;
-}): Promise<string> {
+}, options: OptionsDEntree = {}): Promise<string> {
   const id = Crypto.randomUUID();
-  await enqueue(id, "stock_transfer.create", {
+  await enqueue(
     id,
-    source_warehouse: saisie.source,
-    destination_warehouse: saisie.destination,
-    notes: saisie.notes ?? "",
-    items: saisie.lignes.map(corpsLigne),
-  });
+    "stock_transfer.create",
+    {
+      id,
+      source_warehouse: saisie.source,
+      destination_warehouse: saisie.destination,
+      notes: saisie.notes ?? "",
+      items: saisie.lignes.map(corpsLigne),
+    },
+    { dependsOn: options.dependDe }
+  );
   return id;
 }
 
@@ -138,25 +152,30 @@ export async function creerAjustement(saisie: {
     contenantsComptes?: number;
     vracCompte?: number;
   }[];
-}): Promise<string> {
+}, options: OptionsDEntree = {}): Promise<string> {
   const id = Crypto.randomUUID();
-  await enqueue(id, "stock_adjustment.create", {
+  await enqueue(
     id,
-    warehouse: saisie.entrepot,
-    adjustment_type: saisie.type,
-    reason: saisie.motif,
-    items: saisie.lignes.map((l) => ({
-      product: l.produit,
-      quantity_expected: String(l.attendu),
-      quantity_counted: String(l.compte),
-      ...(l.contenantsComptes != null
-        ? { counted_package_quantity: String(l.contenantsComptes) }
-        : {}),
-      ...(l.vracCompte != null
-        ? { counted_loose_quantity: String(l.vracCompte) }
-        : {}),
-    })),
-  });
+    "stock_adjustment.create",
+    {
+      id,
+      warehouse: saisie.entrepot,
+      adjustment_type: saisie.type,
+      reason: saisie.motif,
+      items: saisie.lignes.map((l) => ({
+        product: l.produit,
+        quantity_expected: String(l.attendu),
+        quantity_counted: String(l.compte),
+        ...(l.contenantsComptes != null
+          ? { counted_package_quantity: String(l.contenantsComptes) }
+          : {}),
+        ...(l.vracCompte != null
+          ? { counted_loose_quantity: String(l.vracCompte) }
+          : {}),
+      })),
+    },
+    { dependsOn: options.dependDe }
+  );
   return id;
 }
 
@@ -241,12 +260,17 @@ export async function enAttenteSurStock(): Promise<{
  * omises et jamais `null`, c'est un contrat de transport et il s'éprouve sans
  * appareil.
  */
-export async function creerMouvement(saisie: SaisieMouvement): Promise<string> {
+export async function creerMouvement(
+  saisie: SaisieMouvement,
+  options: OptionsDEntree = {}
+): Promise<string> {
   const id = Crypto.randomUUID();
-  await enqueue(id, "stock_movement.create", {
+  await enqueue(
     id,
-    ...corpsJsonDuMouvement(saisie),
-  });
+    "stock_movement.create",
+    { id, ...corpsJsonDuMouvement(saisie) },
+    { dependsOn: options.dependDe }
+  );
   return id;
 }
 
@@ -262,12 +286,17 @@ export async function creerMouvement(saisie: SaisieMouvement): Promise<string> {
  *   NOMME la ligne fautive (ses erreurs sont indexées). Sans cela la
  *   quarantaine serait illisible et il ressaisirait tout.
  */
-export async function creerLivraison(saisie: SaisieLivraison): Promise<string> {
+export async function creerLivraison(
+  saisie: SaisieLivraison,
+  options: OptionsDEntree = {}
+): Promise<string> {
   const id = Crypto.randomUUID();
-  await enqueue(id, "stock_movement.bulk_create", {
+  await enqueue(
     id,
-    ...corpsJsonDeLaLivraison(saisie),
-  });
+    "stock_movement.bulk_create",
+    { id, ...corpsJsonDeLaLivraison(saisie) },
+    { dependsOn: options.dependDe }
+  );
   return id;
 }
 

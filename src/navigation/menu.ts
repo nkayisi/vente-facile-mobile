@@ -188,6 +188,7 @@ const SECTION_PAR_SEGMENT: Readonly<Record<string, string>> = {
   ajustement: "stock",
   entrepot: "stock",
   requisition: "stock",
+  peremption: "stock",
   inventaire: "inventaire",
   comptage: "inventaire",
   caisse: "caisse",

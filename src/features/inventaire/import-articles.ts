@@ -111,7 +111,12 @@ export function refusDuFichier(f: FichierChoisi): string | null {
  * arrive vide - « Aucun fichier fourni », sur un envoi qui en portait un.
  */
 export async function importerClasseur(
-  fichier: FichierChoisi
+  fichier: FichierChoisi,
+  /**
+   * Les entrepôts où chaque article importé est rendu disponible (décision
+   * 14). Au moins un : le serveur refuse l'import sans eux.
+   */
+  entrepots: readonly string[]
 ): Promise<ResultatImport> {
   const jetons = await ensureFreshTokens();
 
@@ -119,6 +124,8 @@ export async function importerClasseur(
   // Jamais la forme `{ uri, name, type }` : le `fetch` d'Expo la refuse avant
   // l'envoi (voir `api/piece-fichier.ts`).
   corps.append("file", pieceFichier(fichier.uri, fichier.nom, TYPES_EXCEL[0]));
+  // Un champ RÉPÉTÉ par entrepôt : c'est ce que `getlist('warehouses')` lit.
+  for (const w of new Set(entrepots)) corps.append("warehouses", w);
 
   let reponse: Response;
   try {

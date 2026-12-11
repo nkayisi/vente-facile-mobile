@@ -20,6 +20,9 @@ import m0015 from './0015_unite_suppression_douce.sql';
 import m0016 from './0016_fonds_par_devise.sql';
 import m0017 from './0017_retrait_stock_negatif.sql';
 import m0018 from './0018_nature_des_categories.sql';
+import m0019 from './0019_disponibilites.sql';
+import m0020 from './0020_marque_d_acte.sql';
+import m0021 from './0021_peremption.sql';
 
   export default {
     journal,
@@ -42,7 +45,10 @@ m0014,
 m0015,
 m0016,
 m0017,
-m0018
+m0018,
+m0019,
+m0020,
+m0021
     }
   }
   

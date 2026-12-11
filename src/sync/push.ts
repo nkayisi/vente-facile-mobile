@@ -54,13 +54,24 @@ interface BatchResponse {
  * imbriqués. Le serveur reste la seule autorité sur l'argent.
  */
 const TABLES_TOUCHEES: Record<string, string[]> = {
+  // `product_availabilities` : un acte d'un terminal qui n'appliquait pas
+  // encore la règle (vente, entrée de stock, transfert, devis, réquisition)
+  // rend ses articles disponibles au rejeu (tolérance), et les trois remises
+  // correctives (annulation, transfert annulé, retour) les rétablissent. Sans
+  // relire la table, le comptoir refuserait un article que le serveur vient de
+  // rendre disponible, jusqu'au tirage complet suivant.
+  //
+  // `stock_batches` : tout acte qui fait entrer ou sortir de la marchandise
+  // écrit aussi les LOTS (`apps.inventory.lots`). Sans relire la table, le
+  // terminal garderait un lot plein après une vente, et le comptoir le
+  // croirait encore en rayon.
   "sale.create": ["sales", "stocks", "stock_movements", "customers",
                   "customer_balances", "customer_transactions", "cash_movements",
-                  "customer_loyalty"],
+                  "customer_loyalty", "product_availabilities", "stock_batches"],
   "sale.add_payment": ["sales", "customers", "customer_balances",
-                       "customer_transactions", "cash_movements", "stocks"],
+                       "customer_transactions", "cash_movements", "stocks", "stock_batches"],
   "sale.cancel": ["sales", "stocks", "stock_movements", "customers",
-                  "customer_balances", "cash_movements"],
+                  "customer_balances", "cash_movements", "product_availabilities", "stock_batches"],
   "register_session.open": ["register_sessions"],
   "customer.create": ["customers"],
   "customer.record_payment": ["customers", "customer_balances",
@@ -74,27 +85,31 @@ const TABLES_TOUCHEES: Record<string, string[]> = {
   // que le mouvement (`ProductPricingService.apply`). Sans cette entrée, le
   // terminal ne relit jamais la fiche : le prochain préremplissage ressortirait
   // l'ANCIEN prix, et le comptoir vendrait au tarif d'avant.
-  "stock_movement.create": ["stocks", "stock_movements", "products"],
+  "stock_movement.create": ["stocks", "stock_movements", "products",
+                            "product_availabilities", "stock_batches"],
   // Une LIVRAISON entière : les mêmes tables, pour N articles d'un coup.
   // `products` y est parce que le report des prix réécrit la fiche dans la
   // même transaction : sans elle, le comptoir vendrait au tarif d'avant.
-  "stock_movement.bulk_create": ["stocks", "stock_movements", "products"],
+  "stock_movement.bulk_create": ["stocks", "stock_movements", "products",
+                                 "product_availabilities", "stock_batches"],
   "stock.unpack": ["stocks", "stock_movements"],
-  "stock_transfer.create": ["stock_transfers"],
+  "stock_transfer.create": ["stock_transfers", "product_availabilities"],
   "stock_transfer.approve": ["stock_transfers"],
   // Expédier et réceptionner DÉPLACENT du stock : les trois tables suivent.
-  "stock_transfer.ship": ["stock_transfers", "stocks", "stock_movements"],
-  "stock_transfer.receive": ["stock_transfers", "stocks", "stock_movements"],
-  "stock_transfer.cancel": ["stock_transfers", "stocks", "stock_movements"],
-  "stock_adjustment.create": ["stock_adjustments"],
-  "stock_adjustment.approve": ["stock_adjustments", "stocks", "stock_movements"],
+  "stock_transfer.ship": ["stock_transfers", "stocks", "stock_movements",
+                          "product_availabilities", "stock_batches"],
+  "stock_transfer.receive": ["stock_transfers", "stocks", "stock_movements", "stock_batches"],
+  "stock_transfer.cancel": ["stock_transfers", "stocks", "stock_movements",
+                            "product_availabilities", "stock_batches"],
+  "stock_adjustment.create": ["stock_adjustments", "product_availabilities"],
+  "stock_adjustment.approve": ["stock_adjustments", "stocks", "stock_movements", "stock_batches"],
   "stock_adjustment.reject": ["stock_adjustments"],
   // ⚠ UNE RÉQUISITION NE BOUGE AUCUN STOCK, et c'est tout son objet : elle dit
   // « il nous manque ceci », elle n'achète rien. Même approuvée, elle ne
   // touche que sa propre table - c'est une COMMANDE qui sortira du stock, et
   // elle n'existe pas encore. Y mettre `stocks` ferait retirer un périmètre de
   // tables à chaque réquisition, pour rien.
-  "requisition.create": ["requisitions", "requisition_items"],
+  "requisition.create": ["requisitions", "requisition_items", "product_availabilities"],
   "requisition.submit": ["requisitions"],
   "requisition.cancel": ["requisitions"],
   "requisition.approve": ["requisitions"],
@@ -106,9 +121,10 @@ const TABLES_TOUCHEES: Record<string, string[]> = {
   "inventory_session.count": ["inventory_sessions"],
   "inventory_session.submit": ["inventory_sessions"],
   // Valider APPLIQUE les écarts : le stock et les mouvements suivent.
-  "inventory_session.validate": ["inventory_sessions", "stocks", "stock_movements"],
+  "inventory_session.validate": ["inventory_sessions", "stocks", "stock_movements", "stock_batches"],
   "inventory_session.cancel": ["inventory_sessions"],
-  "product.create": ["products", "stocks"],
+  // Un article naît DISPONIBLE dans les entrepôts choisis.
+  "product.create": ["products", "stocks", "product_availabilities", "stock_batches"],
   "category.create": ["categories"],
   "brand.create": ["brands"],
   "unit.create": ["units"],
@@ -120,6 +136,15 @@ const TABLES_TOUCHEES: Record<string, string[]> = {
   "unit.update": ["units"],
   // Un prix, une unité ou un conditionnement corrigés : seule la fiche bouge.
   "product.update": ["products"],
+  // La disponibilité ne touche que sa table : un article rendu disponible ou
+  // retiré n'écrit ni sa fiche ni son stock.
+  "product.make_available": ["product_availabilities"],
+  "product.withdraw": ["product_availabilities"],
+  // Dater la marchandise ou corriger un lot ne bouge AUCUN stock : seuls les
+  // lots changent (`apps.inventory.gestes_lots`).
+  "stock_batch.date": ["stock_batches"],
+  "stock_batch.correct": ["stock_batches"],
+  "warehouse.copy_assortment": ["product_availabilities"],
   // Le PLAFOND et l'autorisation de crédit vivent sur la fiche du client :
   // c'est `customers` que le contrôle de crédit relit au comptoir.
   "customer.update": ["customers"],
@@ -131,13 +156,14 @@ const TABLES_TOUCHEES: Record<string, string[]> = {
   // les cinq tables suivent.
   "sale_return.approve": ["sale_returns", "stocks", "stock_movements", "sales",
                           "customers", "customer_balances", "customer_transactions",
-                          "cash_movements"],
+                          "cash_movements", "product_availabilities", "stock_batches"],
   "sale_return.reject": ["sale_returns"],
-  "quotation.create": ["quotations"],
+  "quotation.create": ["quotations", "product_availabilities"],
   // Convertir crée une VENTE et inscrit une dette : la vente, le stock sorti
   // et le compte du client changent tous.
   "quotation.convert": ["quotations", "sales", "stocks", "customers",
-                        "customer_balances", "customer_transactions"],
+                        "customer_balances", "customer_transactions",
+                        "product_availabilities", "stock_batches"],
   // ⚠ `cash_movements` alors que CRÉER une dépense ne bouge PAS le tiroir : le
   // serveur l'enregistre en BROUILLON et n'appelle
   // `create_cash_movement_for_expense` qu'à l'approbation. L'entrée reste
@@ -218,6 +244,11 @@ export async function pushOnce(
     seq: o.seq,
     depends_on: JSON.parse(o.dependsOn) as string[],
     occurred_at: o.occurredAt.toISOString(),
+    // Dans l'ENVELOPPE, jamais dans le corps, qui reste celui du serializer :
+    // l'acte a-t-il été fait sous la règle de disponibilité ?
+    regle_assortiment: o.regleAssortiment,
+    // Et sous la règle de péremption (lots tirés en entier) ?
+    regle_peremption: o.reglePeremption,
     payload: JSON.parse(o.payload) as unknown,
   }));
 

@@ -9,7 +9,7 @@
  * La conversion en nombre n'a lieu qu'au moment de calculer, jamais au stockage
  * ni à la comparaison SQL, où `"0.000" > "12.000"` lexicographiquement.
  */
-import { and, asc, eq, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, like, ne, or, sql, type SQL } from "drizzle-orm";
 import {
   availableSplit, getPackaging, remainingChannels, roundQuantity,
 } from "@vente-facile/core";
@@ -17,6 +17,9 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { addDatabaseChangeListener } from "expo-sqlite";
 
 import { db } from "@/db/client";
+import { borneComptoir, borneDisponible } from "@/data/assortiment";
+import { jourISO } from "@/data/dates";
+import { perimesParArticle } from "@/data/peremption";
 import { imageArticle, pendingProductPhotos, photoEnAttente } from "@/data/image-article";
 import {
   brands,
@@ -88,6 +91,15 @@ export interface ArticlePos {
   stock_loose: number | null;
   /** Réservé, pour l'affichage seul : ce n'est pas une borne de vente. */
   reserved_quantity: number;
+
+  /**
+   * La part PÉRIMÉE du stock de cet entrepôt (lots datés d'avant aujourd'hui).
+   *
+   * Le noyau la retire du vendable (`stockVendable`) : le serveur refuse une
+   * vente qui la toucherait (`lot_perime`), et le comptoir le dit AVANT le
+   * ticket. `null` : aucune ligne de stock, donc rien à retirer.
+   */
+  stock_expired?: number | null;
 
   /**
    * Référence de la session d'inventaire qui bloque cet article, ou `null`.
@@ -182,6 +194,8 @@ export interface Contexte {
   reserve: ReserveLocale;
   /** Le disponible des autres entrepôts, quand il a été demandé. */
   ailleurs?: Map<string, DisponibiliteAilleurs[]> | null;
+  /** La quantité périmée de chaque article dans l'entrepôt de la caisse. */
+  perimes?: Map<string, number>;
 }
 
 const CONTEXTE_VIDE: Contexte = {
@@ -228,8 +242,16 @@ export function versArticle(ligne: LigneBrute, ctx: Contexte = CONTEXTE_VIDE): A
   // Aucune ligne de stock : on ne sait RIEN, et `null` ne se lit jamais comme
   // zéro. Le noyau le dira « aucun stock ici » à l'encaissement.
   if (_quantity === null || _quantity === undefined) {
-    return { ...article, stock_quantity: null, stock_packages: null, stock_loose: null, reserved_quantity: 0 };
+    return {
+      ...article,
+      stock_quantity: null, stock_packages: null, stock_loose: null,
+      reserved_quantity: 0, stock_expired: null,
+    };
   }
+
+  // Les ventes en file sortent des lots en date d'abord, puis du stock sans
+  // date : elles ne touchent jamais au périmé, qui reste donc entier.
+  const perime = ctx.perimes?.get(article.id) ?? 0;
 
   const facteur = getPackaging(article)?.factor ?? null;
   const compteurs = {
@@ -254,6 +276,7 @@ export function versArticle(ligne: LigneBrute, ctx: Contexte = CONTEXTE_VIDE): A
       stock_packages: facteur ? packages : null,
       stock_loose: loose,
       reserved_quantity: compteurs.reserved_quantity,
+      stock_expired: perime,
     };
   }
 
@@ -277,6 +300,7 @@ export function versArticle(ligne: LigneBrute, ctx: Contexte = CONTEXTE_VIDE): A
     stock_packages: restant.sealed,
     stock_loose: restant.loose,
     reserved_quantity: compteurs.reserved_quantity,
+    stock_expired: perime,
   };
 }
 
@@ -322,6 +346,8 @@ const TABLES_DU_CONTEXTE = new Set([
   // Le périmètre TOTAL se lit dans `stocks` : une réception pendant un
   // inventaire y crée une ligne, que le serveur verrouille aussitôt.
   "stocks",
+  // Les lots : leur part périmée ferme l'encaissement.
+  "stock_batches",
 ]);
 
 let contexteMemorise: { cle: string; ctx: Contexte } | null = null;
@@ -344,15 +370,21 @@ async function contexteDe(warehouseId?: string | null): Promise<Contexte> {
   // L'entrepôt fait partie de la clé : le verrou comme la réserve portent sur
   // un dépôt, et servir le contexte d'un autre retiendrait du stock que celui
   // d'en face n'a pas vendu.
-  const cle = warehouseId ?? "";
+  //
+  // ⚠ LE JOUR AUSSI. Un lot daté d'aujourd'hui est périmé DEMAIN sans que la
+  // base ne change : sans le jour dans la clé, un comptoir resté ouvert la
+  // nuit continuerait de le vendre.
+  const maintenant = new Date();
+  const cle = `${warehouseId ?? ""}|${jourISO(maintenant)}`;
   if (contexteMemorise && contexteMemorise.cle === cle) return contexteMemorise.ctx;
 
   const attendu = generation;
-  const [verrou, reserve] = await Promise.all([
+  const [verrou, reserve, perimes] = await Promise.all([
     produitsVerrouilles(warehouseId),
     reservesEnAttente(warehouseId),
+    warehouseId ? perimesParArticle(warehouseId, maintenant) : Promise.resolve(new Map<string, number>()),
   ]);
-  const ctx: Contexte = { verrou, reserve };
+  const ctx: Contexte = { verrou, reserve, perimes };
 
   // Un changement survenu PENDANT la lecture la rend périmée : on la rend à
   // l'appelant, qui l'a demandée avant, mais on ne la range pas.
@@ -387,18 +419,21 @@ const uniteContenant = alias(units, "unite_contenant");
 
 /**
  * ┌──────────────────────────────────────────────────────────────────────────┐
- * │ TOUT LE CATALOGUE VENDABLE, ET LE STOCK DE LA CAISSE.                   │
+ * │ LES ARTICLES DISPONIBLES DANS L'ENTREPÔT DE LA CAISSE, ET SON STOCK.    │
  * │                                                                          │
- * │ Le comptoir bornait son catalogue au périmètre du membre : un article    │
- * │ stocké au seul dépôt d'en face était introuvable, donc impossible à      │
- * │ chiffrer sur une proforma ou un devis. Il montre désormais tout ce qui   │
- * │ est vendable (décision 4), et le stock affiché reste celui de la CAISSE. │
- * │ Un article sans stock ici s'ajoute ; c'est l'encaissement qui ferme.     │
+ * │ Un article n'est vendu que là où on l'a rendu disponible, avec ou sans   │
+ * │ stock (`bornePourCaisse`). La décision d'août (« tout le catalogue       │
+ * │ vendable ») est défaite. Le stock affiché reste celui de la CAISSE, et   │
+ * │ un disponible sans stock ici s'ajoute : c'est l'encaissement qui ferme.  │
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 interface Filtre {
-  /** Entrepôt de la session de caisse ; sans lui, le stock reste inconnu. */
-  warehouseId?: string | null;
+  /**
+   * Entrepôt de la session de caisse ; sans lui, le stock reste inconnu.
+   * REQUIS, sans défaut : un appelant qui l'oublierait verrait tout le
+   * catalogue, disponible ou non. `null` pour une caisse sans entrepôt.
+   */
+  warehouseId: string | null;
   terme?: string;
   categoryId?: string | null;
   limite?: number;
@@ -408,6 +443,12 @@ interface Filtre {
    * de toute façon pas le stock d'un dépôt hors du périmètre de lecture.
    */
   avecAilleurs?: boolean;
+  /**
+   * Compter aussi les articles qu'un geste ENCORE EN FILE rend disponibles.
+   * Pour le devis seul, qui dépend alors de ce geste (`dependsOn`). Jamais au
+   * comptoir : une vente partie avant le geste serait refusée, ticket remis.
+   */
+  avecGestesEnFile?: boolean;
 }
 
 function base(warehouseId?: string | null) {
@@ -499,16 +540,35 @@ function vendable() {
   );
 }
 
-export async function chercherArticles({
-  warehouseId,
-  terme,
-  categoryId,
-  limite = 80,
-  avecAilleurs = false,
-}: Filtre): Promise<ArticlePos[]> {
-  const motif = terme?.trim();
-  const conditions = [vendable()];
+/**
+ * ┌──────────────────────────────────────────────────────────────────────────┐
+ * │ LE COMPTOIR NE VEND QUE CE QUI EST DISPONIBLE DANS SON ENTREPÔT.         │
+ * │                                                                          │
+ * │ Avec ou sans stock (décision 12), comme le serveur, qui refuserait la    │
+ * │ vente entière (`article_indisponible`). Un article qui existe ailleurs   │
+ * │ se DIT (`articleConnuParCode`, `diagnostiquerCatalogue`), sans proposer  │
+ * │ de le créer ni de le rendre disponible : le caissier ne gère pas         │
+ * │ l'assortiment.                                                           │
+ * └──────────────────────────────────────────────────────────────────────────┘
+ *
+ * ⚠ Rien tant que la table n'est pas tirée en entier (`assortimentTire`) :
+ *   le premier tirage d'un terminal mis à jour viderait sinon le comptoir.
+ * ⚠ Une caisse sans entrepôt n'est pas bornée : le serveur ne contrôle rien
+ *   non plus pour une vente sans entrepôt.
+ */
+async function bornePourCaisse(
+  warehouseId?: string | null,
+  avecGestesEnFile = false
+): Promise<SQL | undefined> {
+  if (!warehouseId) return undefined;
+  if (avecGestesEnFile) return borneDisponible(warehouseId);
+  return borneComptoir(warehouseId);
+}
 
+/** Le terme et la rubrique, en conditions : partagés par la grille et son diagnostic. */
+function conditionsDuFiltre(terme?: string, categoryId?: string | null): SQL[] {
+  const conditions: SQL[] = [];
+  const motif = terme?.trim();
   if (motif) {
     // `like` de SQLite est insensible à la casse sur l'ASCII ; les accents, non.
     // Le catalogue est majoritairement en français : chercher « cafe » ne doit
@@ -524,6 +584,19 @@ export async function chercherArticles({
     );
   }
   if (categoryId) conditions.push(eq(products.categoryId, categoryId));
+  return conditions;
+}
+
+export async function chercherArticles({
+  warehouseId,
+  terme,
+  categoryId,
+  limite = 80,
+  avecAilleurs = false,
+  avecGestesEnFile = false,
+}: Filtre): Promise<ArticlePos[]> {
+  const borne = await bornePourCaisse(warehouseId, avecGestesEnFile);
+  const conditions = [vendable(), ...conditionsDuFiltre(terme, categoryId), borne];
 
   const [lignes, ctx] = await Promise.all([
     base(warehouseId)
@@ -560,9 +633,12 @@ export async function articleParCodeBarres(
   // surfaces doivent trouver le MÊME article pour le même code.
   const lu = code.trim();
   if (!lu) return null;
+  // Un article qui existe ailleurs n'est pas rendu ici : l'appelant le dit
+  // par `articleConnuParCode`, sans proposer de le créer.
+  const borne = await bornePourCaisse(warehouseId);
   const [parCode, ctx] = await Promise.all([
     base(warehouseId)
-      .where(and(vendable(), eq(products.barcode, lu)))
+      .where(and(vendable(), borne, eq(products.barcode, lu)))
       .groupBy(products.id)
       .limit(1),
     contexteDe(warehouseId),
@@ -584,16 +660,59 @@ export async function articleParCodeBarres(
     .limit(1);
   if (variante[0]) {
     const parVariante = await base(warehouseId)
-      .where(and(vendable(), eq(products.id, variante[0].produit)))
+      .where(and(vendable(), borne, eq(products.id, variante[0].produit)))
       .groupBy(products.id)
       .limit(1);
     if (parVariante[0]) return versArticle(parVariante[0], ctx);
   }
   const parSku = await base(warehouseId)
-    .where(and(vendable(), eq(products.sku, lu)))
+    .where(and(vendable(), borne, eq(products.sku, lu)))
     .groupBy(products.id)
     .limit(1);
   return parSku[0] ? versArticle(parSku[0], ctx) : null;
+}
+
+/**
+ * L'article vendable qui porte ce code, QUEL QUE SOIT son entrepôt.
+ *
+ * Sert un scan refusé par `articleParCodeBarres` : si l'article existe, il
+ * n'est simplement pas disponible dans l'entrepôt de la caisse, et l'écran le
+ * DIT (`PAS_DISPONIBLE_ICI`) au lieu de proposer de créer un doublon, qui
+ * partagerait son code-barres. Même chaîne que le scan : code-barres, code
+ * d'une variante, puis SKU.
+ */
+export async function articleConnuParCode(
+  code: string
+): Promise<{ id: string; name: string } | null> {
+  const lu = code.trim();
+  if (!lu) return null;
+  const champs = { id: products.id, name: products.name };
+  const [parCode] = await db
+    .select(champs)
+    .from(products)
+    .where(and(vendable(), eq(products.barcode, lu)))
+    .limit(1);
+  if (parCode) return parCode;
+  const [parVariante] = await db
+    .select(champs)
+    .from(productVariants)
+    .innerJoin(products, eq(products.id, productVariants.productId))
+    .where(
+      and(
+        vendable(),
+        eq(productVariants.barcode, lu),
+        eq(productVariants.isActive, true),
+        eq(productVariants.isDeleted, false)
+      )
+    )
+    .limit(1);
+  if (parVariante) return parVariante;
+  const [parSku] = await db
+    .select(champs)
+    .from(products)
+    .where(and(vendable(), eq(products.sku, lu)))
+    .limit(1);
+  return parSku ?? null;
 }
 
 /**
@@ -646,21 +765,37 @@ export async function articlesParIds(
  * Appelée SEULEMENT quand la grille est vide : sur une grille pleine il n'y a
  * rien à expliquer, et ce comptage balaie toute la table.
  *
- * Le comptoir montrant tout le catalogue vendable, aucun périmètre n'entre
- * plus dans ce comptage : il n'y a plus d'article « hors de portée » à
- * distinguer d'un article hors vente.
+ * Avec l'entrepôt de la caisse, il compte aussi ce qui y est DISPONIBLE
+ * (`ici`) et ce qui répond au filtre ailleurs seulement (`ailleurs`) : un
+ * article qui existe ailleurs ne doit pas se lire « aucun article », ce qui
+ * ferait proposer de créer un doublon.
  */
-export async function diagnostiquerCatalogue(): Promise<{
+export async function diagnostiquerCatalogue(
+  filtre: Pick<Filtre, "warehouseId" | "terme" | "categoryId"> = { warehouseId: null }
+): Promise<{
   recus: number;
   vendables: number;
+  /** Vendables ET disponibles dans l'entrepôt de la caisse ; `null` sans borne. */
+  ici: number | null;
+  /** Vendables qui répondent au filtre, mais disponibles AILLEURS seulement. */
+  ailleurs: number;
 }> {
+  const borne = await bornePourCaisse(filtre.warehouseId);
+  const vendableSql = sql`${products.isActive} = 1 and ${products.isSellable} = 1`;
+  const filtreSql = and(...conditionsDuFiltre(filtre.terme, filtre.categoryId));
   // ⚠ UN SEUL ALLER-RETOUR, par agrégat conditionnel. Deux requêtes pourraient
   //   tomber de part et d'autre d'un tirage et rendre `vendables > recus`, un
   //   état impossible dont aucune cause ne se déduirait.
   const [ligne] = await db
     .select({
       recus: sql<number>`count(*)`,
-      vendables: sql<number>`sum(case when ${products.isActive} = 1 and ${products.isSellable} = 1 then 1 else 0 end)`,
+      vendables: sql<number>`sum(case when ${vendableSql} then 1 else 0 end)`,
+      ici: borne
+        ? sql<number>`sum(case when ${vendableSql} and ${borne} then 1 else 0 end)`
+        : sql<number>`null`,
+      ailleurs: borne
+        ? sql<number>`sum(case when ${vendableSql} and ${filtreSql ?? sql`1 = 1`} and not ${borne} then 1 else 0 end)`
+        : sql<number>`0`,
     })
     .from(products)
     .where(or(eq(products.isDeleted, false), isNull(products.isDeleted)));
@@ -670,6 +805,8 @@ export async function diagnostiquerCatalogue(): Promise<{
   return {
     recus: Number(ligne?.recus ?? 0),
     vendables: Number(ligne?.vendables ?? 0),
+    ici: borne ? Number(ligne?.ici ?? 0) : null,
+    ailleurs: Number(ligne?.ailleurs ?? 0),
   };
 }
 
